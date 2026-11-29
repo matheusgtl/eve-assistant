@@ -161,6 +161,7 @@ function gruposDeTravas() {
       [
         "**Honestidade:** se uma ação falhou e a resposta diz que deu certo, o código corrige antes de chegar nele (\"Correção: nem tudo deu certo…\"). Falha que ela resolveu no mesmo pedido, seguindo o caminho que a recusa indicou, não conta.",
         "**Ferramenta que falha devolve erro claro**, nunca um \"ok\" calado.",
+        "**Modo tarefa:** \"lê tudo\", \"de uma vez\", skill pelo \"/\" e o \"Continua\" de um pedido assim têm até 120 passos, sem parar para perguntar. Ela para sozinha depois de 6 ferramentas seguidas com erro ou 15 minutos, e o Esc dele para na hora.",
         "**Parou no meio, não diz \"tudo\":** se os passos do pedido acabaram e a resposta diz que leu, viu ou fez tudo, o código acrescenta \"Correção: não terminei\".",
         "**Duas vozes:** a nvidia decide e age; o groq/qwen só conversa. Juntas numa só, a voz de conversa dizia ter feito o que não fez.",
         "**Conta é do código:** gastos e cálculos são somados pelo código, nunca pelo modelo. Dinheiro não perde dado nem muda de data em silêncio.",

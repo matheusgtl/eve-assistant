@@ -438,6 +438,39 @@ class Memoria {
   /// letras) vale 3 se aparece no `quando:` ou no título, 1 se aparece no
   /// corpo. Pergunta de continuação ("e aí, quanto sobra?") quase não tem
   /// palavra própria — aí ficam as notas do turno anterior.
+  /// Candidatas para um nome de página do Notion que não existe: pelo pedaço
+  /// de id (8 hexadecimais, do começo ou do fim do id do Notion) e pelo
+  /// título (as palavras do nome, na ordem). Devolve nomes de nota.
+  async procurarPaginaDoNotion(pedido) {
+    const pasta = path.join(this.pasta, "notion", "paginas");
+    let arquivos = [];
+    try {
+      arquivos = (await fsp.readdir(pasta)).filter((f) => f.endsWith(".md"));
+    } catch {
+      return [];
+    }
+    const pedaco = (pedido.match(/(?:^|-)([0-9a-f]{8})$/i) || [])[1]?.toLowerCase();
+    const titulo = apelido(pedido.replace(/(?:^|-)[0-9a-f]{8}$/i, ""));
+    const porId = [];
+    const porTitulo = [];
+    for (const f of arquivos) {
+      const nome = `notion/paginas/${f.replace(/\.md$/, "")}`;
+      const semId = f.replace(/-[0-9a-f]{8}\.md$/i, "");
+      if (titulo && titulo !== "nota" && (semId === titulo || semId.endsWith("-" + titulo))) porTitulo.push(nome);
+      if (pedaco) {
+        try {
+          const { dados } = lerFrontmatter(await fsp.readFile(path.join(pasta, f), "utf8"));
+          if (String(dados.notion_id || "").replace(/-/g, "").toLowerCase().includes(pedaco)) porId.push(nome);
+        } catch {}
+      }
+    }
+    // Os dois juntos são o mais certo; depois título; depois só o id.
+    const ambos = porId.filter((n) => porTitulo.includes(n));
+    if (ambos.length) return ambos;
+    if (porTitulo.length) return porTitulo;
+    return porId;
+  }
+
   /// As páginas do Notion copiadas no cofre (notionCofre.js): fora do índice,
   /// mas dentro da busca do relevantes — é por aqui que o Notion dele vira
   /// contexto sem ela decidir abrir.
@@ -479,9 +512,11 @@ class Memoria {
     return novo;
   }
 
-  async relevantes(pergunta, { anteriores = [], maximo = 2, orcamento = TETO_NOTAS_ABERTAS } = {}) {
+  async relevantes(pergunta, { anteriores = [], maximo = 2, orcamento = TETO_NOTAS_ABERTAS, soIndice = false } = {}) {
     const raizes = raizesDe(pergunta);
-    const itens = [...(await this.indice()), ...(await this.paginasDoNotion())];
+    // soIndice: a guarda de nota parecida só compara com as notas DELA; as
+    // páginas do Notion ocupariam as vagas e esconderiam a parecida de verdade.
+    const itens = [...(await this.indice()), ...(soIndice ? [] : await this.paginasDoNotion())];
     const pontuadas = [];
     for (const item of itens) {
       let lida;
@@ -543,6 +578,23 @@ class Memoria {
           truncado: corpo.length > LIMITE_LEITURA || undefined,
         };
       }
+    }
+
+    // Página do Notion com o nome errado (29/11, 18:15: 16 "não existe"
+    // seguidos — o nome antigo, de antes da cópia refazer, e nomes inventados
+    // como "nota-255ea19b"). Procura pelo pedaço do id e pelo título.
+    if (!alvo && /^notion\/paginas\//i.test(pedido)) {
+      const achadas = await this.procurarPaginaDoNotion(pedido.slice("notion/paginas/".length));
+      if (achadas.length === 1) {
+        const lida = await this.consultar(achadas[0]);
+        return { ...lida, aviso: `"${pedido}" não existe; esta é "${achadas[0]}". Use os nomes exatos do mapa.` };
+      }
+      return {
+        erro:
+          `não existe "${pedido}". Os nomes das páginas do Notion estão em notion/mapa-do-notion: ` +
+          "abra o mapa e copie o nome exato (não invente pelo padrão).",
+        parecidas: achadas.length ? achadas.slice(0, 8) : undefined,
+      };
     }
 
     if (!alvo) {
@@ -640,7 +692,16 @@ class Memoria {
       // (CEREBRO, MEMORIA, GLOSSARIO…) o código gera a cada abertura; em
       // 27/11/2026, 17:29 a CEREBRO.md recusou duas notas novas e a recusa
       // mandou gravar numa "pasta CEREBRO" que não existe.
-      const parecidas = await this.relevantes(`${quando || ""} ${titulo || ""} ${nome}`, { maximo: 3, orcamento: 4000 });
+      // 29/11/2026, 18:10: "notion-estudos" recusada por parecer
+      // "notion-hobbies-e-gostos". O que casava era o de todo `quando:`
+      // ("ele PERGUNTAR sobre ... de MATHEUS"). Raiz que está no `quando` de
+      // muitas notas (40%+, com 3 ou mais notas) não diz o assunto: sai daqui.
+      const minhas = (await this.indice()).filter((i) => /^(fatos|processos|aprendizados)\//.test(i.nome));
+      const contagem = new Map();
+      for (const i of minhas) for (const r of new Set(raizesDe(i.quando))) contagem.set(r, (contagem.get(r) || 0) + 1);
+      const comuns = new Set([...contagem].filter(([, n]) => minhas.length >= 3 && n / minhas.length >= 0.4).map(([r]) => r));
+      const consulta = raizesDe(`${quando || ""} ${titulo || ""} ${nome}`).filter((r) => !comuns.has(r)).join(" ");
+      const parecidas = await this.relevantes(consulta, { maximo: 3, orcamento: 4000, soIndice: true });
       const parecida = parecidas.find((p) => /^(fatos|processos|aprendizados)\//.test(p.nome));
       if (parecida && parecida.pontos >= 5) {
         this.recusadaPorParecida = slug;

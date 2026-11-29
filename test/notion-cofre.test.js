@@ -135,6 +135,19 @@ servidor.listen(0, async () => {
     const lida = await memoria.consultar(`${PASTA_PAGINAS}/${dias.replace(/\.md$/, "")}`);
     assert.match(lida.conteudo, /redes neurais/, "e abre pelo nome que o mapa mostra");
 
+    // 29/11, 18:15: a cópia trocou os nomes no meio da skill e ela pediu 16
+    // notas pelo nome antigo (e inventou "nota-255ea19b"): 16 "não existe".
+    // Nome errado de página do Notion procura pelo pedaço do id e pelo título.
+    const pelaVelha = await memoria.consultar("notion/paginas/meus-dias-de-novembro-27fea19b");
+    assert.match(pelaVelha.conteudo || "", /Midnight Racers/, `nome antigo (começo do id) acha a página: ${JSON.stringify(pelaVelha).slice(0, 200)}`);
+    assert.match(pelaVelha.aviso || "", /meus-dias-de-novembro-/, "e diz o nome certo para usar");
+    const peloTitulo = await memoria.consultar("notion/paginas/ficha-do-carro");
+    assert.match(peloTitulo.conteudo || "", /Civic 2012/, "sem o id, acha pelo título");
+    const inventada = await memoria.consultar("notion/paginas/nota-999zzz99");
+    assert.ok(inventada.erro && /mapa-do-notion/.test(inventada.erro), `nome inventado: erro que manda olhar o mapa: ${JSON.stringify(inventada)}`);
+    const duas = await memoria.consultar("notion/paginas/pagina");
+    assert.ok(duas.erro && duas.parecidas?.length >= 2, "vários candidatos: lista os nomes, não escolhe às cegas");
+
     // ------------------------------------------------ 3. de novo: só o que mudou
     fs.appendFileSync(path.join(pasta, dias), "\nEle prefere que eu chame a página de diário.\n");
     leituras.length = 0;
@@ -159,6 +172,19 @@ servidor.listen(0, async () => {
     configurar({ notionKey: () => CHAVE, copiarNotion: () => (pediu++, { ok: true, aviso: "comecei a copiar" }) });
     const t = JSON.parse(await runTool("notion", { consulta: "tudo" }));
     assert.strictEqual(pediu, 1, "\"tudo\" começa a cópia em vez de listar");
+
+    // 29/11, 18:34: 48 chamadas de notion com o ID no campo da busca
+    // (consulta="253ea19b-…"), que procurava o id como título. Id na consulta
+    // é id; e a página que já está no cofre é lida de lá, sem ir ao Notion.
+    const { lerDoCofre } = require("../notionCofre.js");
+    configurar({ notionDoCofre: (i) => lerDoCofre(cofre, i) });
+    leituras.length = 0;
+    const doCofre = JSON.parse(await runTool("notion", { consulta: id(0) }));
+    assert.match(doCofre.texto || "", /Midnight Racers/, `id na consulta lê a página: ${JSON.stringify(doCofre).slice(0, 200)}`);
+    assert.strictEqual(doCofre.fonte, "cofre");
+    assert.strictEqual(leituras.length, 0, "não foi ao Notion: a cópia do cofre basta");
+    const pelaUrl = JSON.parse(await runTool("notion", { id: `https://www.notion.so/Meus-dias-${id(0).replace(/-/g, "")}` }));
+    assert.strictEqual(pelaUrl.fonte, "cofre", "link também lê do cofre");
     assert.match(t.instrucao, /Não leia as páginas uma por uma/);
 
     // ------------------------------------------------ 5. honestidade no limite

@@ -188,6 +188,36 @@ async function gravarMapa(memoria, itens, hoje) {
   await memoria.gravarGerada(MAPA + ".md", texto);
 }
 
+/// A página que já está no cofre, pelo id do Notion (com ou sem hífens), no
+/// formato da ferramenta notion. Null se não estiver copiada. 29/11, 18:34:
+/// ela leu 48 páginas pela API, meio segundo cada, com tudo já no cofre.
+async function lerDoCofre(raiz, id) {
+  const alvo = semHifen(id).toLowerCase();
+  if (!/^[0-9a-f]{32}$/.test(alvo)) return null;
+  const pasta = path.join(raiz, PAGINAS);
+  let arquivos = [];
+  try {
+    arquivos = (await fsp.readdir(pasta)).filter((f) => f.endsWith(".md"));
+  } catch {
+    return null;
+  }
+  // O fim do id está no nome do arquivo: só abre os que podem ser.
+  for (const f of arquivos.filter((x) => x.endsWith(`-${alvo.slice(-8)}.md`))) {
+    const texto = await fsp.readFile(path.join(pasta, f), "utf8");
+    const { dados, corpo } = lerFrontmatter(texto);
+    if (semHifen(dados.notion_id).toLowerCase() !== alvo) continue;
+    const titulo = (corpo.match(/^#\s+(.+)$/m) || [])[1] || "";
+    return {
+      titulo,
+      texto: corpo.replace(/^#\s+.+\n/m, "").split(MARCA_ANOTACOES)[0].trim(),
+      fonte: "cofre",
+      nota: `${PAGINAS}/${f.replace(/\.md$/, "")}`,
+      copiada_em: dados.atualizado,
+    };
+  }
+  return null;
+}
+
 /// Nota com o nome antigo: vira .bak ao lado (o Obsidian não a lista, nada se perde).
 async function aposentar(raiz, nota) {
   const arquivo = path.join(raiz, nota + ".md");
@@ -205,4 +235,4 @@ function ultimaCopia(arquivo) {
   }
 }
 
-module.exports = { copiarNotion, ultimaCopia, notaDa, ESQUEMA, PASTA, PAGINAS, MAPA, MARCA_ANOTACOES };
+module.exports = { copiarNotion, lerDoCofre, ultimaCopia, notaDa, ESQUEMA, PASTA, PAGINAS, MAPA, MARCA_ANOTACOES };

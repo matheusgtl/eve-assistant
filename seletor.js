@@ -129,6 +129,12 @@ const PISTAS = {
   calculo: /\b(calcul\w*|quanto (é|e|da|dá)|porcent\w*|\d+\s*%|\d+\s*[x*\/+-]\s*\d+)\b/,
 };
 
+/// Pedido de tarefa longa: ela vai até o fim (brains.PASSOS_TAREFA) em vez de
+/// parar a cada 16 passos e pedir "Continua". 29/11/2026: "faça com que ela
+/// possa fazer as tarefas dela de uma vez em vez de ficar me perguntando".
+const TAREFA_LONGA =
+  /\b(?:l[eê](?:ia|r)? (?:tud[oa]|todas?|todos|o resto)|fa[cç]a tudo|de uma vez|sem parar|at[ée] (?:o fim|terminar|acabar)|n[aã]o (?:precisa|precisa ficar|fique|fica) (?:parar|parando|perguntar|perguntando|me perguntar)|pode (?:ir|seguir|continuar) at[ée]|todas as (?:p[aá]ginas|telas|notas)|cada (?:tela|p[aá]gina|nota|arquivo))\b/i;
+
 // Continuação: a escolha vem do pedido anterior.
 const CONTINUACAO = /^(continua(r)?|segue|prossegue|pode (continuar|seguir|prosseguir)|sim\b|pode\b|ok\b|isso\b|vai\b|faz(e)? isso|tenta (de novo|novamente)|de novo|manda ver|bora|claro)/i;
 
@@ -363,5 +369,5 @@ function carregar(caminho, opcoes) {
 
 module.exports = {
   Seletor, RedeDeFerramentas, carregar, familiasDasFerramentas, nomesDasFamilias,
-  FAMILIAS, NUCLEO, META, LIMIAR, SEMENTES, CONTINUACAO, PALAVRAS_LONGO,
+  FAMILIAS, NUCLEO, META, LIMIAR, SEMENTES, CONTINUACAO, PALAVRAS_LONGO, TAREFA_LONGA,
 };

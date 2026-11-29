@@ -500,13 +500,18 @@ function guardaDeRepeticao(executar = runTool) {
   const vezes = new Map();
   const buscas = []; // as queries já feitas NESTA resposta
   const erros = new Map(); // `${nome}\0${erro}` → quantas vezes
-  const conta = { passos: 0, falhas: 0 };
+  const conta = { passos: 0, falhas: 0, seguidas: 0 };
 
   async function rodar(nome, args) {
     conta.passos++;
     const saida = await rodarComGuarda(nome, args);
     const erro = erroDaSaida(saida);
-    if (erro || /"repetida":true/.test(saida)) conta.falhas++;
+    if (erro || /"repetida":true/.test(saida)) {
+      conta.falhas++;
+      conta.seguidas++; // falhas SEGUIDAS: o modo tarefa para quando ela anda em círculos
+    } else {
+      conta.seguidas = 0;
+    }
     if (erro) {
       const k = `${nome}\u0000${erro}`;
       erros.set(k, (erros.get(k) || 0) + 1);
@@ -568,6 +573,47 @@ function guardaDeRepeticao(executar = runTool) {
   }
 
   return rodar;
+}
+
+// ---------------------------------------------------------------------------
+// MODO TAREFA (29/11/2026): "faça com que ela possa fazer as tarefas dela de
+// uma vez em vez de ficar me perguntando se pode prosseguir". Com 16 passos,
+// ler o Notion pelo /conhecer-matheus pedia "Continua" a cada 16 páginas. O
+// main manda `passos` maior quando o pedido é tarefa longa (skill pelo "/",
+// "lê tudo", "de uma vez", "não precisa parar") e ela segue até terminar,
+// com três freios: falhas seguidas (anda em círculos), o tempo, e o Esc dele.
+// ---------------------------------------------------------------------------
+const PASSOS_TAREFA = 120;
+const FALHAS_SEGUIDAS_MAX = 6; // 29/11, 18:15: 16 "não existe" seguidos num pedido
+const TEMPO_TAREFA_MS = 15 * 60_000;
+const MANTER_NO_TURNO = 8; // resultados recentes inteiros; os mais velhos encolhem
+
+function prazoDoPedido(passos) {
+  const limite = Math.max(1, Math.min(PASSOS_TAREFA, Math.round(Number(passos)) || MAX_TURNS));
+  const inicio = Date.now();
+  return {
+    limite,
+    longo: limite > MAX_TURNS,
+    /// Motivo para parar antes do limite, ou null.
+    parar(rodar) {
+      const r = rodar?.resumo?.() || {};
+      if (r.seguidas >= FALHAS_SEGUIDAS_MAX) return `${r.seguidas} ferramentas seguidas deram erro`;
+      if (limite > MAX_TURNS && Date.now() - inicio > TEMPO_TAREFA_MS) return "passaram 15 minutos";
+      return null;
+    },
+  };
+}
+
+/// Num pedido longo, o histórico DENTRO do pedido também cresce: cada página
+/// lida volta em todo pedido seguinte. Os resultados mais velhos encolhem
+/// (ela já os leu na rodada seguinte e anotou o que importava); os últimos
+/// MANTER_NO_TURNO ficam inteiros.
+function encolherNoTurno(mensagens, formato) {
+  const idx = [];
+  mensagens.forEach((m, i) => formato.continua(m) && idx.push(i));
+  if (idx.length <= MANTER_NO_TURNO) return mensagens;
+  const velhos = new Set(idx.slice(0, -MANTER_NO_TURNO));
+  return mensagens.map((m, i) => (velhos.has(i) ? formato.encolher(m) : m));
 }
 
 /// O recado quando os passos acabam. 27/11/2026, 23:12 e 28/11, 02:44: cinco
@@ -1627,7 +1673,7 @@ class GeminiBrain {
     throw erro;
   }
 
-  async ask(userText, { onSay, onTool, onDebug, onModel, onUso, canal, anexo, onLimite, ferramentas, onMaisFerramentas }) {
+  async ask(userText, { onSay, onTool, onDebug, onModel, onUso, canal, anexo, onLimite, ferramentas, onMaisFerramentas, passos }) {
     if (!this.model) await this.carregarCandidatos(onDebug);
     this.abortador = new AbortController();
     this.contents.push({ role: "user", parts: partesDoUsuario(userText, anexo) });
@@ -1636,7 +1682,9 @@ class GeminiBrain {
     let rodar;
     ({ rodar, onTool } = escolha.embrulhar(guardaDeRepeticao(), onTool));
 
-    for (let turn = 0; turn < MAX_TURNS; turn++) {
+    const prazo = prazoDoPedido(passos);
+    for (let turn = 0; turn < prazo.limite; turn++) {
+      if (prazo.longo) this.contents = encolherNoTurno(this.contents, FORMATO_GEMINI);
       let corpoDoPedido = null;
       const data = await this.gerar(
         (corpoDoPedido = {
@@ -1689,6 +1737,11 @@ class GeminiBrain {
         answers.push({ functionResponse: { name: call.name, response: parsed } });
       }
       this.contents.push({ role: "user", parts: answers });
+      const motivo = prazo.parar(rodar);
+      if (motivo) {
+        onDebug?.(`parou antes do limite: ${motivo}`);
+        break;
+      }
     }
 
     onLimite?.();
@@ -2138,7 +2191,7 @@ class OpenAIBrain {
     }
   }
 
-  async ask(userText, { onSay, onTool, onDebug, canal, anexo, onModeloProvedor, onUso, onLimite, ferramentas, onMaisFerramentas }) {
+  async ask(userText, { onSay, onTool, onDebug, canal, anexo, onModeloProvedor, onUso, onLimite, ferramentas, onMaisFerramentas, passos }) {
     this.abortador = new AbortController();
     this.messages.push({ role: "user", content: conteudoOpenAI(userText, anexo) });
     this.messages = podarHistorico(this.messages, FORMATO_OPENAI, tetoDe(this.provider, !this.semFerramentas));
@@ -2146,7 +2199,9 @@ class OpenAIBrain {
     let rodar;
     ({ rodar, onTool } = escolha.embrulhar(guardaDeRepeticao(), onTool));
 
-    for (let turn = 0; turn < MAX_TURNS; turn++) {
+    const prazo = prazoDoPedido(passos);
+    for (let turn = 0; turn < prazo.limite; turn++) {
+      if (prazo.longo) this.messages = encolherNoTurno(this.messages, FORMATO_OPENAI);
       let corpoDoPedido = null;
       const { texto, chamadas, uso, limites } = await this.gerarComModeloValido(
         (corpoDoPedido = {
@@ -2187,6 +2242,11 @@ class OpenAIBrain {
         onTool(chamada.name, args);
         const saida = await rodar(chamada.name, args);
         this.messages.push({ role: "tool", tool_call_id: chamada.id, content: saida });
+      }
+      const motivo = prazo.parar(rodar);
+      if (motivo) {
+        onDebug?.(`parou antes do limite: ${motivo}`);
+        break;
       }
     }
 
@@ -2271,14 +2331,16 @@ class ClaudeBrain {
   /// interface poder chamar cancelar() sem saber qual cérebro está ativo.
   cancelar() {}
 
-  async ask(userText, { onSay, onTool, onDebug, canal, anexo, onUso, onLimite, ferramentas, onMaisFerramentas }) {
+  async ask(userText, { onSay, onTool, onDebug, canal, anexo, onUso, onLimite, ferramentas, onMaisFerramentas, passos }) {
     this.messages.push({ role: "user", content: conteudoClaude(userText, anexo) });
     this.messages = podarHistorico(this.messages, FORMATO_CLAUDE, tetoDe("anthropic"));
     const escolha = escolhaDoPedido(ferramentas, { onDebug, onMaisFerramentas, jaUsadas: FORMATO_CLAUDE.nomesUsados(this.messages) });
     let rodar;
     ({ rodar, onTool } = escolha.embrulhar(guardaDeRepeticao(), onTool));
 
-    for (let turn = 0; turn < MAX_TURNS; turn++) {
+    const prazo = prazoDoPedido(passos);
+    for (let turn = 0; turn < prazo.limite; turn++) {
+      if (prazo.longo) this.messages = encolherNoTurno(this.messages, FORMATO_CLAUDE);
       const response = await this.client.messages.create({
         model: this.model,
         max_tokens: 4096,
@@ -2305,6 +2367,11 @@ class ClaudeBrain {
         results.push({ type: "tool_result", tool_use_id: call.id, content: output });
       }
       this.messages.push({ role: "user", content: results });
+      const motivo = prazo.parar(rodar);
+      if (motivo) {
+        onDebug?.(`parou antes do limite: ${motivo}`);
+        break;
+      }
     }
 
     onLimite?.();
@@ -2972,6 +3039,9 @@ module.exports = {
   RESULTADO_ANTIGO,
   semSegredosNoPrompt,
   NOTA_DO_LIMITE,
+  PASSOS_TAREFA,
+  FALHAS_SEGUIDAS_MAX,
+  prazoDoPedido,
   escolhaDoPedido,
   ferramentasOpenAI,
   geminiTools,

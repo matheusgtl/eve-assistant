@@ -498,6 +498,35 @@ const chamar = async (nome, args) => JSON.parse(await ferramentas.runTool(nome, 
   });
   assert.ok(cerebro.ok, `a nota gerada da raiz não pode recusar a nova: ${JSON.stringify(cerebro.erro)}`);
 
+  // 29/11/2026, 18:10: /conhecer-matheus anotava por assunto e a guarda
+  // recusou "notion-estudos" por parecer "notion-hobbies-e-gostos", e
+  // "notion-metas" por parecer "notion-rotina". O que casava era só o de todo
+  // `quando:` ("ele PERGUNTAR sobre ... de MATHEUS"). Palavra comum a muitas
+  // notas não diz o assunto.
+  for (const [nome, quando] of [
+    ["perfil-matheus", "ele perguntar quem é Matheus, idade, trabalho"],
+    ["notion-hobbies-e-gostos", "ele perguntar sobre hobbies, gostos, carros ou perfumes de Matheus"],
+    ["notion-rotina", "ele perguntar sobre rotina ou dashboard do Notion de Matheus"],
+    ["aniversarios-matheus", "ele perguntar de aniversário ou data de alguém que Matheus conhece"],
+  ]) {
+    fs.writeFileSync(path.join(cofre, "fatos", nome + ".md"), `---\nquando: ${quando}\n---\n\n# ${nome}\n\n- fato sobre ${nome}\n`);
+  }
+  mem.cache = null;
+  for (const [nome, quando] of [
+    ["notion-estudos", "ele perguntar sobre estudos, projetos ou DPP de Matheus"],
+    ["notion-metas", "ele perguntar sobre metas, planos ou faculdade de Matheus"],
+  ]) {
+    const r = await mem.anotar({ nome, pasta: "fatos", quando, conteudo: `# ${nome}\n\n- ele estuda React na faculdade` });
+    assert.ok(r.ok, `"${nome}" não é o mesmo assunto de outra nota: ${JSON.stringify(r.erro)}`);
+  }
+  // E o caso de verdade continua recusado: o mesmo assunto, com outro nome.
+  const repetida = await mem.anotar({
+    nome: "gostos-e-hobbies", pasta: "fatos",
+    quando: "ele perguntar sobre hobbies, carros e perfumes de Matheus",
+    conteudo: "# Gostos\n\n- gosta de carros",
+  });
+  assert.ok(repetida.erro && /notion-hobbies-e-gostos/.test(repetida.erro), `mesmo assunto ainda volta para a nota que existe: ${JSON.stringify(repetida)}`);
+
   fs.rmSync(cofre, { recursive: true, force: true });
   console.log("✓ memória: nota nova parecida com uma que existe volta para ser juntada nela");
 })().catch((e) => { console.error(e); process.exit(1); });

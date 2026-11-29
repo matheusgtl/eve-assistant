@@ -88,7 +88,7 @@ const { guardaDeRepeticao } = require("../brains.js");
   assert.strictEqual(lidas, 3, "caminhos diferentes são tentativas diferentes");
 
   // E o resumo do que foi feito fica com a guarda, para o fim dos passos.
-  assert.deepStrictEqual(rodar.resumo(), { passos: 3, falhas: 3 });
+  assert.deepStrictEqual(rodar.resumo(), { passos: 3, falhas: 3, seguidas: 3 }); // seguidas: o freio do modo tarefa (29/11/2026)
 
   // ------------------------------- 3. caminho do cofre escrito como do HOME
   // 27/11/2026, 17:33: read_file "~/processos/cerebro.md" → ENOENT.

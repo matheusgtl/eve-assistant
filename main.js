@@ -16,7 +16,8 @@ const fs = require("node:fs");
 const os = require("node:os");
 const readline = require("node:readline");
 
-const { createBrain, detectProvider, checkGemini, checkOpenAI, montarSystemPrompt, ORDEM_RESERVA, normalFrase, fioDe } = require("./brains.js");
+const { createBrain, detectProvider, checkGemini, checkOpenAI, montarSystemPrompt, ORDEM_RESERVA, normalFrase, fioDe, PASSOS_TAREFA } = require("./brains.js");
+
 const {
   listarVozesEleven,
   vozesUsaveis,
@@ -1438,6 +1439,13 @@ async function turnoDoAgente(s, { userText, textoParaAgente, canal, ferramentasD
   }
   s.escolhaDeFerramentas = escolhaDeFerramentas;
   s.pediuMaisFerramentas = false;
+
+  // MODO TAREFA: skill pelo "/", "lê tudo", "de uma vez", "não precisa
+  // parar"... e o "Continua" de um pedido assim. Os freios estão no brains.js.
+  const continuacao = respondendoEla || seletorDeFerramentas.CONTINUACAO.test(userText.trim().toLowerCase());
+  const tarefaLonga = viaSkill || seletorDeFerramentas.TAREFA_LONGA.test(userText) || (continuacao && !!s.modoTarefa);
+  s.modoTarefa = tarefaLonga;
+  if (tarefaLonga) log(`modo tarefa: até ${PASSOS_TAREFA} passos, sem parar para pedir "Continua"`);
   log(
     escolhaDeFerramentas.nomes
       ? `ferramentas: ${escolhaDeFerramentas.nomes.length} de ${ferramentas.toolDefinitions.length} (${escolhaDeFerramentas.motivo})`
@@ -1525,6 +1533,7 @@ async function turnoDoAgente(s, { userText, textoParaAgente, canal, ferramentasD
       canal,
       anexo,
       ferramentas: escolhaDeFerramentas.nomes,
+      passos: tarefaLonga ? PASSOS_TAREFA : undefined,
       // A escolha errou para menos: ela pediu as outras. Vira aprendizado.
       onMaisFerramentas: (motivo) => {
         s.pediuMaisFerramentas = true;
@@ -2577,6 +2586,8 @@ app.whenReady().then(() => {
     // "Lê tudo do meu Notion": a cópia para o cofre roda aqui, em segundo
     // plano, e a ferramenta volta na hora (notionCofre.js).
     copiarNotion: () => copiarNotionParaOCofre("ele pediu"),
+    // A página já copiada é lida do cofre, sem ir ao Notion.
+    notionDoCofre: (id) => (memoria?.pasta ? notionCofre.lerDoCofre(memoria.pasta, id) : null),
     // A corrente de buscadores inteira. Cada um entra só se tiver chave; sem
     // nenhuma, sobram as reservas sem chave (DuckDuckGo e Wikipédia).
     chavesDeBusca: () => {

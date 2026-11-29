@@ -150,6 +150,20 @@ Os mesmos números entram no contexto dela a cada pergunta — por isso ela resp
 - **Skills** — abrir o roteiro de uma skill, criar uma nova, e salvar a conversa num `.md` do cofre.
 - **Mensagens** — iMessage e e-mail pelo Mail, e WhatsApp (ela abre a conversa com o texto pronto e dá o enter pelo System Events). Em todos os casos ela lê em voz alta para quem vai e o texto inteiro, e só manda depois do seu sim.
 
+## Modo tarefa: ela vai até o fim
+
+29/11/2026: "faça com que ela possa ler tudo de uma vez/fazer as tarefas dela de uma vez em vez de ficar me perguntando". Um pedido tem 16 passos; o `/conhecer-matheus` pedia "Continua" a cada 16 páginas. Agora, quando o pedido é uma **tarefa** (skill pelo menu "/", "lê tudo", "leia todas", "de uma vez", "sem parar", "não precisa parar/perguntar", "cada tela", "todas as páginas", e o "Continua" de um pedido assim), ela tem **até 120 passos** e segue sem perguntar. Pedido comum continua com 16. Os freios, em código (`prazoDoPedido` no `brains.js`):
+
+| Freio | Por quê |
+| --- | --- |
+| 6 ferramentas seguidas com erro → para e conta onde parou | 29/11, 18:15: 16 "não existe" seguidos num pedido |
+| 15 minutos | tarefa que não termina não pode prender a conversa |
+| Esc | como sempre |
+
+Num pedido longo o histórico de DENTRO do pedido também encolhe: os resultados mais velhos ficam com 1.500 caracteres e os 8 últimos inteiros, senão cada página lida voltaria em todo pedido seguinte à nvidia. `test/tarefa.test.js`.
+
+**Junto, do mesmo log:** a guarda de "nota parecida" recusava as notas por assunto da skill ("notion-estudos" parecia "notion-hobbies-e-gostos") porque todo `quando:` diz "ele **perguntar** sobre... de **Matheus**"; palavra que está no `quando` de 40%+ das notas não conta mais. Página do Notion pedida com nome errado (o antigo, ou inventado pelo padrão) é procurada pelo pedaço do id e pelo título. E a ferramenta `notion` aceita o id no campo da busca e lê do cofre a página já copiada, sem ir ao Notion.
+
 ## Contexto de cada conversa
 
 **Resultado de ferramenta antigo encolhe (29/11/2026).** Ele sentiu que "conversamos pouco e ela já perdeu o contexto". O log mostrou por quê: dois pedidos com 29 leituras de tela pelo navegador, de até 12 mil caracteres cada, guardadas inteiras no histórico. Só o último pedido passava dos 100 mil caracteres do teto, e a poda, que corta pelo começo, jogou fora tudo o que vocês tinham dito. Agora, a cada pergunta nova, o resultado de cada ferramenta dos pedidos ANTERIORES fica com os primeiros 1.500 caracteres (url, título, o que voltou) e uma marca de encurtado; o pedido em andamento fica inteiro. Vale para as três APIs (`encolherAntigos` no `brains.js`) e para toda ferramenta, não só o navegador: uma busca antiga também ocupava 4 mil caracteres para sempre. A leitura de tela do navegador também caiu de 12 para 6 mil caracteres.

@@ -1277,6 +1277,18 @@ const executors = {
   // ---------------- internet ----------------
   async notion({ consulta, id } = {}) {
     try {
+      // 29/11/2026, 18:34: 48 chamadas com o ID no campo da busca. Id ou link
+      // na consulta é leitura daquela página.
+      if (!id && consulta && idDeNotion(consulta) && !/\s/.test(String(consulta).trim())) {
+        id = consulta;
+        consulta = undefined;
+      }
+      // Uma página só e já copiada no cofre (notionCofre.js): lê de lá, na
+      // hora, sem ir ao Notion.
+      if (id && !/[,;\s]/.test(String(id).trim()) && ctx.notionDoCofre) {
+        const doCofre = await ctx.notionDoCofre(idDeNotion(id) || id);
+        if (doCofre) return doCofre;
+      }
       const n = new Notion(ctx.notionKey?.() || null);
       // Vários ids de uma vez (até 5): "ler tudo" eram 16 passos para 12
       // páginas e acabava sem resposta (27/11/2026, 23:12).
