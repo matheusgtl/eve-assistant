@@ -340,6 +340,19 @@ Se **todos** estiverem de molho, os descansos são ignorados: a trava existe par
 
 Resposta de reserva vem **anunciada como reserva**. Se nenhum funcionar, ela diz que não conseguiu pesquisar, com a lista do que falhou, em vez de responder de memória como se fosse informação atual.
 
+## O Notion no cofre
+
+29/11/2026, 17:06: "leia tudo do meu notion e anote no cérebro". Ela leu 13 de 100 páginas, uma por chamada, os 16 passos do pedido acabaram, **nada** foi anotado, e ela ainda respondeu "Já li tudo o que tem no Notion". Ler o Notion inteiro pelo modelo custa no mínimo 20 passos e o que vira nota fica a critério dele, então quem copia agora é o **código** (`notionCofre.js`), sem gastar passo nenhum:
+
+- cada página e base vira `notion/paginas/<título>-<id>.md`, com o texto inteiro e as **propriedades** (uma linha de base guarda quase tudo nelas; antes ela via "página vazia");
+- `notion/mapa-do-notion.md` lista todas e é a **única** que entra no índice da memória;
+- as páginas entram no contexto pelo outro caminho: a escolha das notas de cada pergunta (`relevantes`) também procura nelas, então a página do assunto chega aberta;
+- só relê o que mudou (a data de edição do Notion fica no frontmatter), mantém a seção **Anotações** de cada nota e guarda `.bak` antes de reescrever; senha escrita no Notion não entra no cofre.
+
+Quando copia: em segundo plano ao abrir, se a última cópia tem mais de 12 h; logo depois de salvar a chave em Conexões; e quando você pede "tudo" (a ferramenta `notion` com "tudo" começa a cópia e volta na hora, com um aviso no fim). Só leitura no Notion.
+
+**As duas correções do mesmo log:** o resumo de quando os passos acabam falava de você em terceira pessoa ("ele mencionou…"), por imitar a nota interna; a nota agora pede segunda pessoa. E "já li tudo" depois de parar no limite é corrigido pelo código (`honestidade.js`): "Correção: não terminei. Parei no limite de passos deste pedido, então foi só uma parte."
+
 ## O navegador dela
 
 `read_webpage` é um GET solto: num sistema com login só vê a tela de login, e num sistema montado em JavaScript vê uma página vazia. Por isso ela tem um navegador de verdade (`navegador.js`, 29/11/2026): uma janela própria do Electron, **"Navegador da Sexta-Feira"**, com sessão separada e persistente (`persist:navegador`). Você entra uma vez no sistema, com o seu usuário e a sua senha, e os cookies ficam para as próximas vezes. Fechar a janela não desloga.

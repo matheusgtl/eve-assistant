@@ -274,7 +274,9 @@ async function listarArquivos(raiz, relativo = "") {
     // sistemas/: só o mapa de cada sistema entra no índice. As telas
     // (sistemas/<sistema>/*.md) ficam fora: um sistema de 60 telas expulsaria
     // os fatos dele do índice que viaja em toda pergunta (navegador.js).
-    if (relativo.toLowerCase() === "sistemas" && item.isDirectory()) continue;
+    // notion/ (notionCofre.js, 29/11/2026): o mesmo, só o mapa no índice; as
+    // páginas (notion/paginas/) entram pela busca do relevantes().
+    if (["sistemas", "notion"].includes(relativo.toLowerCase()) && item.isDirectory()) continue;
     const rel = relativo ? path.join(relativo, item.name) : item.name;
     if (item.isDirectory()) {
       achados.push(...(await listarArquivos(raiz, rel)));
@@ -436,21 +438,60 @@ class Memoria {
   /// letras) vale 3 se aparece no `quando:` ou no título, 1 se aparece no
   /// corpo. Pergunta de continuação ("e aí, quanto sobra?") quase não tem
   /// palavra própria — aí ficam as notas do turno anterior.
+  /// As páginas do Notion copiadas no cofre (notionCofre.js): fora do índice,
+  /// mas dentro da busca do relevantes — é por aqui que o Notion dele vira
+  /// contexto sem ela decidir abrir.
+  async paginasDoNotion() {
+    const pasta = path.join(this.pasta, "notion", "paginas");
+    let arquivos = [];
+    try {
+      arquivos = (await fsp.readdir(pasta)).filter((f) => f.endsWith(".md"));
+    } catch {
+      return [];
+    }
+    return arquivos.map((f) => ({ nome: `notion/paginas/${f.replace(/\.md$/, "")}`, quando: "" }));
+  }
+
+  /// O que a busca precisa de uma nota, guardado por data de modificação:
+  /// com o Notion copiado são centenas de notas, lidas a cada pergunta.
+  async paraBusca(item) {
+    const arquivo = path.join(this.pasta, item.nome + ".md");
+    let mtime;
+    try {
+      mtime = (await fsp.stat(arquivo)).mtimeMs;
+    } catch {
+      return null;
+    }
+    this.buscaCache ||= new Map();
+    const guardado = this.buscaCache.get(item.nome);
+    if (guardado?.mtime === mtime) return guardado;
+    const bruto = await fsp.readFile(arquivo, "utf8");
+    const partes = lerFrontmatter(bruto);
+    const quando = item.quando || quandoUsar(partes, path.basename(item.nome));
+    const limpo = extrairRelacionado(partes.corpo).corpo.trim();
+    const novo = {
+      mtime,
+      limpo,
+      forte: new Set(raizesDe(`${quando} ${path.basename(item.nome)} ${(limpo.match(/^#\s+(.+)$/m) || [])[1] || ""}`)),
+      fraco: new Set(raizesDe(limpo)),
+    };
+    this.buscaCache.set(item.nome, novo);
+    return novo;
+  }
+
   async relevantes(pergunta, { anteriores = [], maximo = 2, orcamento = TETO_NOTAS_ABERTAS } = {}) {
     const raizes = raizesDe(pergunta);
-    const itens = await this.indice();
+    const itens = [...(await this.indice()), ...(await this.paginasDoNotion())];
     const pontuadas = [];
     for (const item of itens) {
-      let bruto;
+      let lida;
       try {
-        bruto = await fsp.readFile(path.join(this.pasta, item.nome + ".md"), "utf8");
+        lida = await this.paraBusca(item);
       } catch {
         continue;
       }
-      const { corpo } = lerFrontmatter(bruto);
-      const limpo = extrairRelacionado(corpo).corpo.trim();
-      const forte = new Set(raizesDe(`${item.quando} ${path.basename(item.nome)} ${(limpo.match(/^#\s+(.+)$/m) || [])[1] || ""}`));
-      const fraco = new Set(raizesDe(limpo));
+      if (!lida) continue;
+      const { limpo, forte, fraco } = lida;
       let pontos = 0;
       for (const r of raizes) pontos += forte.has(r) ? 3 : fraco.has(r) ? 1 : 0;
       pontuadas.push({ nome: item.nome, pontos, conteudo: limpo });
@@ -491,7 +532,7 @@ class Memoria {
 
     // Tela de sistema aprendida pelo navegador: fora do índice, mas abre
     // pelo nome que o mapa do sistema mostra.
-    if (/^sistemas\/[^/]+\/./i.test(pedido)) {
+    if (/^(sistemas\/[^/]+|notion\/paginas)\/./i.test(pedido)) {
       const arquivo = path.resolve(this.pasta, pedido + ".md");
       if (arquivo.startsWith(path.resolve(this.pasta) + path.sep) && fs.existsSync(arquivo)) {
         const { dados, corpo } = lerFrontmatter(await fsp.readFile(arquivo, "utf8"));

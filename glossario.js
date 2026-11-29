@@ -42,6 +42,7 @@ function secoes(nome) {
         ["Aprendizado", "um erro que ela cometeu e o jeito certo, para não repetir. Mora em `aprendizados/`, mapa em [[APRENDIZADOS]]."],
         ["Conversa", "o diário de uma conversa com você, com data, hora e as notas que ela usou. Mora em `Conversas/`, índice em [[CONVERSAS]]."],
         ["Skill", "um comando que você ensinou, com passos fixos. Mora em `Skills/`."],
+        ["Notion no cofre", "o seu Notion copiado para `notion/` pelo código, em segundo plano, só o que mudou. O mapa é `notion/mapa-do-notion`; a página que trata do assunto da pergunta entra sozinha no contexto."],
         ["Seletor de ferramentas", "a rede que lê o seu pedido antes da nvidia e decide quais famílias de ferramenta vão junto (arquivos, internet, agenda…). Na dúvida vão todas, e se faltar alguma ela pede e recebe todas no mesmo pedido. Aprende com o que cada pedido usou."],
         ["Sistema", "um site ou sistema web que ela aprendeu pelo navegador dela. O mapa (`sistemas/<nome>`) lista as telas; cada tela tem a sua nota, com campos, botões, colunas e para onde leva. A seção Anotações de cada uma é de vocês."],
         ["Quando", "a linha no topo de cada nota que diz em que situação ela deve ser aberta. \"nunca\" quer dizer: é para você ler, não viaja nas perguntas."],
@@ -160,6 +161,7 @@ function gruposDeTravas() {
       [
         "**Honestidade:** se uma ação falhou e a resposta diz que deu certo, o código corrige antes de chegar nele (\"Correção: nem tudo deu certo…\"). Falha que ela resolveu no mesmo pedido, seguindo o caminho que a recusa indicou, não conta.",
         "**Ferramenta que falha devolve erro claro**, nunca um \"ok\" calado.",
+        "**Parou no meio, não diz \"tudo\":** se os passos do pedido acabaram e a resposta diz que leu, viu ou fez tudo, o código acrescenta \"Correção: não terminei\".",
         "**Duas vozes:** a nvidia decide e age; o groq/qwen só conversa. Juntas numa só, a voz de conversa dizia ter feito o que não fez.",
         "**Conta é do código:** gastos e cálculos são somados pelo código, nunca pelo modelo. Dinheiro não perde dado nem muda de data em silêncio.",
         `**Erro repetido para:** a mesma ferramenta com o mesmo erro ${MESMO_ERRO_MAXIMO} vezes no mesmo pedido não roda de novo; ela diz o que falhou em vez de mudar o pedido dele (data, hora, texto) para contornar. Campo com o nome trocado (\`texto\` no lugar de \`titulo\`) é corrigido pelo código.`,

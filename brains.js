@@ -582,10 +582,14 @@ function recadoDoLimite(rodar) {
 /// O último pedido quando os passos acabam: sem ferramenta, ela conta o que
 /// já conseguiu e o que falta, em vez da frase pronta. Nota interna; sai do
 /// histórico depois.
+// 29/11/2026, 17:07: o resumo saiu falando DELE em terceira pessoa ("ele
+// mencionou…", "se ele quiser") — o jeito desta nota — e dizendo "Já li tudo o
+// que tem no Notion" depois de ler 13 de 100 páginas.
 const NOTA_DO_LIMITE =
-  "(Nota interna, não é dele: acabaram os passos deste pedido. Não chame ferramenta. Em poucas " +
-  "frases, diga o que você JÁ conseguiu, com o que encontrou, e o que falta. Termine perguntando " +
-  "se ele quer que você continue de onde parou.)";
+  "(Nota interna: acabaram os passos deste pedido. Não chame ferramenta. Responda a ele, falando " +
+  "COM ele, em segunda pessoa (você), como sempre. Em poucas frases, diga o que você JÁ conseguiu, " +
+  "com o que encontrou, e o que falta. Você parou no meio: não diga que leu, viu ou fez \"tudo\". " +
+  "Termine perguntando se ele quer que você continue de onde parou.)";
 
 // Quanto de conversa anterior viaja em cada pedido.
 //
@@ -2940,6 +2944,7 @@ module.exports = {
   TETO_HISTORICO,
   RESULTADO_ANTIGO,
   semSegredosNoPrompt,
+  NOTA_DO_LIMITE,
   escolhaDoPedido,
   ferramentasOpenAI,
   geminiTools,

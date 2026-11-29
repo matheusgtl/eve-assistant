@@ -1299,6 +1299,20 @@ const executors = {
       // 28/11/2026, 02:44: "ler tudo no notion" virou a busca pela palavra
       // "tudo" no título. Pedido de tudo é a lista inteira.
       const tudo = /^\s*(tud[oa]|todas?|todos|tudo que tem|everything|all|\*)\s*$/i.test(consulta || "");
+      // 29/11/2026, 17:06: "leia tudo do meu notion" — 13 de 100 páginas, uma
+      // por chamada, os passos acabaram e nada foi anotado. "Tudo" agora é a
+      // cópia do Notion inteiro para o cofre, feita pelo código em segundo
+      // plano (notionCofre.js), sem gastar os passos dela.
+      if (tudo && ctx.copiarNotion) {
+        const r = ctx.copiarNotion();
+        if (r?.error) return r;
+        return {
+          ...r,
+          instrucao:
+            "Diga a ele em uma frase que a cópia do Notion para o cofre começou e que ele recebe um aviso no fim. " +
+            "Não leia as páginas uma por uma nem diga que já leu: quem lê é a cópia.",
+        };
+      }
       const termo = tudo ? "" : consulta || "";
       const achados = await n.buscar(termo, termo ? 10 : 50);
       // 27/11/2026, 23:07: sem página compartilhada ela pediu a chave no chat,

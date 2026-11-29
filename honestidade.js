@@ -74,6 +74,13 @@ function soOlha(comando) {
 const ADMITE =
   /n[ãa]o (?:consegui|deu|foi poss[íi]vel|funcionou|rolou)|falh(?:ou|aram|a)|\berro\b|deu errado|n[ãa]o saiu|tentei,? mas|sem sucesso|n[ãa]o (?:removi|apaguei|movi|criei|gravei|mandei)/i;
 
+/// "Já li tudo", "olhei todas as páginas", "consultei todas as notas"...
+/// 29/11/2026, 17:07: depois de ler 13 de 100 páginas do Notion e parar no
+/// limite de passos, ela respondeu "Já li tudo o que tem no Notion".
+const DIZ_TUDO =
+  /\b(?:j[áa] )?(?:li|lido|vi|visto|olhei|consultei|percorri|revisei|analisei|fiz|anotei|terminei)\s+(?:tudo|todas?|todos|o notion inteiro|cada)\b|\btodas as (?:p[áa]ginas|notas|telas)\b/i;
+const ADMITE_PARCIAL = /\b(?:s[óo] (?:uma )?parte|parei|n[ãa]o terminei|faltam?|ainda n[ãa]o)\b/i;
+
 function reconheceFalha(texto) {
   return ADMITE.test(String(texto || ""));
 }
@@ -90,6 +97,18 @@ function motivoDe(texto) {
 class Honestidade {
   constructor() {
     this.chamadas = [];
+    this.parouNoLimite = false;
+  }
+
+  /// Os passos do pedido acabaram (brains.js chama onLimite).
+  noLimite() {
+    this.parouNoLimite = true;
+  }
+
+  /// Parou no meio e diz que fez tudo, sem admitir que faltou algo?
+  exagero(resposta) {
+    const t = String(resposta || "");
+    return this.parouNoLimite && DIZ_TUDO.test(t) && !ADMITE_PARCIAL.test(t);
   }
 
   chamou(nome, args = {}) {
@@ -137,7 +156,10 @@ class Honestidade {
       vistas.add(k);
       return true;
     });
-    if (!falhas.length || reconheceFalha(resposta)) return null;
+    const parcial = this.exagero(resposta)
+      ? "Correção: não terminei. Parei no limite de passos deste pedido, então foi só uma parte."
+      : null;
+    if (!falhas.length || reconheceFalha(resposta)) return parcial;
     const itens = falhas.slice(0, 4).map((c) => {
       const o_que = `${ACOES[c.nome]}${c.alvo ? ` “${c.alvo}”` : ""}`;
       return c.motivo ? `${o_que} (${c.motivo})` : o_que;
@@ -149,9 +171,10 @@ class Honestidade {
     return (
       `Correção: nem tudo deu certo. Não consegui ${itens.join("; ")}${resto}. ` +
       (algumaFeita ? "O resto foi feito." : "Nada foi feito.") +
+      (parcial ? " E parei no limite de passos: foi só uma parte." : "") +
       " Quer que eu tente de novo?"
     );
   }
 }
 
-module.exports = { Honestidade, reconheceFalha, alvoDe, motivoDe, soOlha, chave, ACOES };
+module.exports = { Honestidade, DIZ_TUDO, reconheceFalha, alvoDe, motivoDe, soOlha, chave, ACOES };

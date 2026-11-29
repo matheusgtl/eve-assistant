@@ -173,6 +173,34 @@ class Notion {
     }));
   }
 
+  /// TODAS as páginas e bases que ele compartilhou, página por página da API
+  /// (o /search devolve no máximo 100 de cada vez). Para a cópia no cofre
+  /// (notionCofre.js), com a data de edição completa para saber o que mudou.
+  async todas(teto = 500) {
+    const itens = [];
+    let cursor;
+    do {
+      const corpo = { page_size: 100, sort: { direction: "descending", timestamp: "last_edited_time" } };
+      if (cursor) corpo.start_cursor = cursor;
+      const r = await pedir(this.chave, "POST", "/search", corpo);
+      for (const o of r?.results || []) {
+        if (o.archived || o.in_trash) continue;
+        itens.push({
+          id: o.id,
+          tipo: o.object === "database" ? "base" : "página",
+          titulo: tituloDe(o) || "(sem título)",
+          editado: o.last_edited_time || "",
+          url: o.url || "",
+          // Linha de uma base: o pai diz de qual base ela é.
+          base: o.parent?.type === "database_id" ? o.parent.database_id : undefined,
+        });
+        if (itens.length >= teto) return itens;
+      }
+      cursor = r?.has_more ? r.next_cursor : null;
+    } while (cursor);
+    return itens;
+  }
+
   async blocos(id, nivel, linhas, estado) {
     let cursor;
     do {
@@ -208,6 +236,15 @@ class Notion {
       throw err;
     }
     const linhas = [];
+    // 29/11/2026: as PROPRIEDADES da página (data, status, categoria…). Uma
+    // linha de base guarda quase tudo nelas e o corpo vem vazio: sem isto, a
+    // cópia no cofre dizia "(página vazia)" para o que era a ficha inteira.
+    for (const [nome, prop] of Object.entries(pagina.properties || {})) {
+      if (prop?.type === "title") continue;
+      const v = valorDe(prop);
+      if (v !== "" && v != null) linhas.push(`**${nome}:** ${v}`);
+    }
+    if (linhas.length) linhas.push("");
     const estado = { blocos: 0, cortado: false };
     await this.blocos(id, 0, linhas, estado);
     return this.montar(tituloDe(pagina) || "(sem título)", pagina.url, linhas, estado.cortado);

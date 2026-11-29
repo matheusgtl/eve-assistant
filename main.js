@@ -56,6 +56,7 @@ const { Honestidade } = require("./honestidade.js");
 const { Notion } = require("./notion.js");
 const { Navegador } = require("./navegador.js");
 const seletorDeFerramentas = require("./seletor.js");
+const notionCofre = require("./notionCofre.js");
 const web = require("./web.js");
 
 // Fixa o nome ANTES de qualquer getPath: o app empacotado e o `npm start`
@@ -1533,6 +1534,7 @@ async function turnoDoAgente(s, { userText, textoParaAgente, canal, ferramentasD
       // 28/11/2026: no fim dos passos ela agora RESUME o que fez (brains.js),
       // e o texto muda a cada vez; os botões vêm deste sinal, não da frase.
       onLimite: () => {
+        s.honestidade.noLimite(); // "li tudo" depois de parar no meio é corrigido (honestidade.js)
         if (!s.escolhas) s.escolhas = { opcoes: ["Continua", "Pode parar"], tipo: "oferta" };
       },
       // O log não registrava ferramenta nenhuma, e por isso não dava para
@@ -2083,6 +2085,54 @@ function iniciarPensamento() {
   log(`pensamento: rede de linguagem com ${e.ocultos} ocultos, ${e.exemplos} exemplos, acerto ${e.acerto}% (${Date.now() - t0} ms)`);
 }
 
+// ---------------------------------------------------------------------------
+// O Notion copiado para o cofre (notionCofre.js, 29/11/2026). Em segundo
+// plano: ao abrir (se a última cópia tem mais de 12 h), ao salvar a chave e
+// quando ele pede "tudo". Só relê o que mudou no Notion.
+// ---------------------------------------------------------------------------
+const notionCopiaPath = () => path.join(app.getPath("userData"), "notion-copia.json");
+const NOTION_COPIA_INTERVALO = 12 * 60 * 60_000;
+let copiaNotion = null; // a cópia em andamento (uma de cada vez)
+
+function copiarNotionParaOCofre(motivo) {
+  const chave = loadConfig().notionKey;
+  if (!chave) return { error: "o Notion não está conectado: a chave fica em Ajustes › Conexões." };
+  if (!memoria?.pasta) return { error: "o cofre da memória ainda não está pronto; tente em alguns segundos." };
+  if (copiaNotion) return { ok: true, andando: true, aviso: "a cópia do Notion para o cofre já está rodando." };
+  log(`notion → cofre: começando (${motivo})`);
+  const pediu = motivo === "ele pediu";
+  copiaNotion = notionCofre
+    .copiarNotion({ notion: new Notion(chave), memoria, onDebug: (m) => log(m) })
+    .then(async (r) => {
+      fs.writeFileSync(notionCopiaPath(), JSON.stringify({ ultima: Date.now(), resumo: r }));
+      await atualizarIndiceMemoria();
+      if (pediu || r.copiadas) {
+        send("ev:notice", {
+          message:
+            `Notion copiado para o cofre: ${r.copiadas} página(s) nova(s) ou atualizada(s), ${r.iguais} sem mudança` +
+            `${r.falhas.length ? `, ${r.falhas.length} com erro` : ""}. Está em notion/ no Obsidian.`,
+        });
+      }
+    })
+    .catch((err) => {
+      log("notion → cofre: falhou:", err.message);
+      if (pediu) send("ev:notice", { message: `Não consegui copiar o Notion: ${err.message}` });
+    })
+    .finally(() => (copiaNotion = null));
+  return {
+    ok: true,
+    aviso:
+      "comecei a copiar o Notion inteiro para o cofre, em segundo plano (pode levar alguns minutos na primeira vez). " +
+      "Quando terminar, as páginas que tratam do assunto de cada pergunta entram sozinhas no seu contexto.",
+  };
+}
+
+function copiarNotionSeVelho() {
+  if (!loadConfig().notionKey) return;
+  if (Date.now() - notionCofre.ultimaCopia(notionCopiaPath()) < NOTION_COPIA_INTERVALO) return;
+  copiarNotionParaOCofre("abertura, última cópia com mais de 12 h");
+}
+
 // A rede que escolhe as ferramentas de cada pedido (seletor.js).
 let seletor = null;
 const seletorPath = () => path.join(app.getPath("userData"), "seletor.json");
@@ -2415,6 +2465,8 @@ app.whenReady().then(() => {
   iniciarMente();
   iniciarPensamento();
   iniciarSeletor();
+  // Depois que o cofre e a janela estão prontos, sem disputar a abertura.
+  setTimeout(copiarNotionSeVelho, 20_000);
   iniciarMemoria();
   agentes = new Agentes({
     arquivo: path.join(app.getPath("userData"), "agentes.json"),
@@ -2516,6 +2568,9 @@ app.whenReady().then(() => {
     },
     // A chave do Notion, lida na hora: trocar em Conexões vale já na próxima pergunta.
     notionKey: () => loadConfig().notionKey || null,
+    // "Lê tudo do meu Notion": a cópia para o cofre roda aqui, em segundo
+    // plano, e a ferramenta volta na hora (notionCofre.js).
+    copiarNotion: () => copiarNotionParaOCofre("ele pediu"),
     // A corrente de buscadores inteira. Cada um entra só se tiver chave; sem
     // nenhuma, sobram as reservas sem chave (DuckDuckGo e Wikipédia).
     chavesDeBusca: () => {
@@ -2948,6 +3003,8 @@ ipcMain.handle("ev:save-connections", async (_e, chaves = {}) => {
           : `notion: ok (${nome}), mas nenhuma página compartilhada ainda — na página: ··· → Conexões → a integração`
       );
       log(`conexão notion validada (${paginas.length} página(s))`);
+      // Chave nova: copia o Notion para o cofre logo depois de salvar.
+      setTimeout(() => copiarNotionParaOCofre("chave nova em Conexões"), 3_000);
     } catch (err) {
       log("conexão notion recusada:", err.message);
       return { ok: false, erro: `notion: ${err.message}` };

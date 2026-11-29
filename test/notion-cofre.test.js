@@ -1,0 +1,156 @@
+// notion-cofre.test.js — o Notion dele copiado para o cofre pelo código.
+//
+// 29/11/2026, 17:06: "leia tudo do meu notion e anote no cérebro". Ela leu 13
+// de 100 páginas, uma por chamada, os passos acabaram, nada foi anotado e ela
+// disse "Já li tudo". Agora quem copia é o código (notionCofre.js), contra um
+// Notion FALSO aqui: sem rede, sem chave nem página de verdade.
+// Também confere as duas correções de honestidade do mesmo log: o resumo do
+// limite em segunda pessoa e o "li tudo" depois de parar no meio.
+// Rode com: node test/notion-cofre.test.js
+
+const assert = require("node:assert");
+const fs = require("node:fs");
+const http = require("node:http");
+const os = require("node:os");
+const path = require("node:path");
+
+const CHAVE = "ntn_teste_falsa_do_cofre";
+const cofre = fs.mkdtempSync(path.join(os.tmpdir(), "ev-notion-cofre-"));
+const txt = (t) => [{ plain_text: t }];
+const id = (n) => `${String(n).padStart(8, "0")}-1111-2222-3333-444455556666`;
+
+// 120 páginas: o /search devolve 100 de cada vez, a cópia tem de seguir o cursor.
+const editado = new Map();
+const PAGINAS = Array.from({ length: 120 }, (_, i) => ({ n: i, titulo: i === 0 ? "Meus dias de novembro" : i === 1 ? "Ficha do carro" : i === 2 ? "Rascunho vazio" : `Página ${i}` }));
+for (const p of PAGINAS) editado.set(id(p.n), "2026-11-20T10:00:00.000Z");
+const leituras = [];
+
+const servidor = http.createServer((req, res) => {
+  let corpo = "";
+  req.on("data", (c) => (corpo += c));
+  req.on("end", () => {
+    const json = (status, d) => {
+      res.writeHead(status, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(d));
+    };
+    if (req.headers.authorization !== `Bearer ${CHAVE}`) return json(401, { code: "unauthorized", message: "API token is invalid." });
+    const u = req.url;
+    if (u === "/v1/search") {
+      const pedido = JSON.parse(corpo || "{}");
+      const de = pedido.start_cursor ? Number(pedido.start_cursor) : 0;
+      const fatia = PAGINAS.slice(de, de + 100);
+      return json(200, {
+        has_more: de + 100 < PAGINAS.length,
+        next_cursor: de + 100 < PAGINAS.length ? String(de + 100) : null,
+        results: fatia.map((p) => ({
+          object: "page", id: id(p.n), url: `https://www.notion.so/${p.n}`, last_edited_time: editado.get(id(p.n)),
+          properties: { Nome: { type: "title", title: txt(p.titulo) } },
+        })),
+      });
+    }
+    const pg = u.match(/^\/v1\/pages\/([\w-]+)$/);
+    if (pg) {
+      leituras.push(pg[1]);
+      const p = PAGINAS.find((x) => id(x.n) === pg[1]);
+      const props = { Nome: { type: "title", title: txt(p.titulo) } };
+      // Linha de base: o que importa está nas propriedades, o corpo é vazio.
+      if (p.n === 1) Object.assign(props, { Modelo: { type: "rich_text", rich_text: txt("Civic 2012") }, Status: { type: "status", status: { name: "quero ter" } } });
+      return json(200, { id: pg[1], url: `https://www.notion.so/${p.n}`, properties: props });
+    }
+    const bl = u.match(/^\/v1\/blocks\/([\w-]+)\/children/);
+    if (bl) {
+      const p = PAGINAS.find((x) => id(x.n) === bl[1]);
+      if (!p || p.n === 1 || p.n === 2) return json(200, { has_more: false, results: [] });
+      const linhas =
+        p.n === 0
+          ? ["Fui ao encontro do Midnight Racers no sábado.", "Comecei a estudar redes neurais.", "senha do wifi: Qz7kTeste!42"]
+          : [`Conteúdo da página ${p.n}.`];
+      return json(200, { has_more: false, results: linhas.map((t, i) => ({ id: `b${i}`, type: "paragraph", paragraph: { rich_text: txt(t) } })) });
+    }
+    return json(404, { code: "object_not_found", message: "Could not find" });
+  });
+});
+
+servidor.listen(0, async () => {
+  try {
+    process.env.EV_NOTION_API = `http://127.0.0.1:${servidor.address().port}/v1`;
+    const { Notion } = require("../notion.js");
+    const { Memoria } = require("../memoria.js");
+    const { copiarNotion, MAPA, PAGINAS: PASTA_PAGINAS, MARCA_ANOTACOES } = require("../notionCofre.js");
+    const memoria = new Memoria({ pasta: cofre });
+    await memoria.preparar();
+    const notion = new Notion(CHAVE);
+
+    // ------------------------------------------------ 1. copia tudo
+    const r = await copiarNotion({ notion, memoria, pausa: 0 });
+    assert.strictEqual(r.total, 120, "seguiu o cursor: as 120, não só as 100 primeiras");
+    assert.strictEqual(r.copiadas, 119, "a página vazia não vira nota");
+    assert.strictEqual(r.vazias, 1);
+    assert.deepStrictEqual(r.falhas, []);
+    const pasta = path.join(cofre, PASTA_PAGINAS);
+    assert.strictEqual(fs.readdirSync(pasta).filter((f) => f.endsWith(".md")).length, 119);
+
+    const dias = fs.readdirSync(pasta).find((f) => f.startsWith("meus-dias-de-novembro-"));
+    const nota = fs.readFileSync(path.join(pasta, dias), "utf8");
+    assert.match(nota, /^quando: ele perguntar sobre "Meus dias de novembro" \(do Notion dele\)/m);
+    assert.match(nota, /Midnight Racers/);
+    assert.ok(!nota.includes("Qz7kTeste!42"), "senha escrita no Notion não entra no cofre");
+    const carro = fs.readFileSync(path.join(pasta, fs.readdirSync(pasta).find((f) => f.startsWith("ficha-do-carro-"))), "utf8");
+    assert.match(carro, /\*\*Modelo:\*\* Civic 2012/, "as propriedades da página vêm junto (linha de base)");
+
+    // ------------------------------------------------ 2. o índice e o contexto
+    const indice = (await memoria.indice()).map((i) => i.nome);
+    assert.ok(indice.includes(MAPA), "o mapa do Notion está no índice");
+    assert.ok(!indice.some((n) => n.startsWith(PASTA_PAGINAS + "/")), "as 119 páginas ficam fora do índice");
+    const abertas = await memoria.relevantes("o que eu fiz no encontro do midnight racers?");
+    assert.ok(abertas.some((a) => a.nome.startsWith(PASTA_PAGINAS + "/meus-dias")), `a página do assunto entra sozinha: ${abertas.map((a) => a.nome)}`);
+    const lida = await memoria.consultar(`${PASTA_PAGINAS}/${dias.replace(/\.md$/, "")}`);
+    assert.match(lida.conteudo, /redes neurais/, "e abre pelo nome que o mapa mostra");
+
+    // ------------------------------------------------ 3. de novo: só o que mudou
+    fs.appendFileSync(path.join(pasta, dias), "\nEle prefere que eu chame a página de diário.\n");
+    leituras.length = 0;
+    editado.set(id(0), "2026-11-29T18:00:00.000Z");
+    const r2 = await copiarNotion({ notion, memoria, pausa: 0 });
+    assert.strictEqual(r2.copiadas, 1, "só a página editada é relida");
+    assert.strictEqual(r2.iguais, 118);
+    assert.ok(leituras.length <= 2, `leu ${leituras.length} páginas; devia ler só a mudada (e a vazia)`);
+    const depois = fs.readFileSync(path.join(pasta, dias), "utf8");
+    assert.match(depois, new RegExp(MARCA_ANOTACOES), "a seção Anotações continua");
+    assert.match(depois, /chame a página de diário/, "o que ele anotou na nota ficou");
+    assert.ok(fs.existsSync(path.join(pasta, dias + ".bak")), "reescrever guarda .bak");
+    assert.match(fs.readFileSync(path.join(cofre, MAPA + ".md"), "utf8"), /119 página\(s\)/, "o mapa lista todas, as relidas e as iguais");
+
+    // Chave recusada: para na primeira, com erro claro, e não apaga o que já tinha.
+    await assert.rejects(copiarNotion({ notion: new Notion("ntn_errada"), memoria, pausa: 0 }), /token|chave|inv[áa]lid/i);
+    assert.strictEqual(fs.readdirSync(pasta).filter((f) => f.endsWith(".md")).length, 119);
+
+    // ------------------------------------------------ 4. a ferramenta: "tudo" vira a cópia
+    const { runTool, configurar } = require("../tools.js");
+    let pediu = 0;
+    configurar({ notionKey: () => CHAVE, copiarNotion: () => (pediu++, { ok: true, aviso: "comecei a copiar" }) });
+    const t = JSON.parse(await runTool("notion", { consulta: "tudo" }));
+    assert.strictEqual(pediu, 1, "\"tudo\" começa a cópia em vez de listar");
+    assert.match(t.instrucao, /Não leia as páginas uma por uma/);
+
+    // ------------------------------------------------ 5. honestidade no limite
+    const { Honestidade } = require("../honestidade.js");
+    const h = new Honestidade();
+    assert.strictEqual(h.aviso("Já li tudo o que tem no Notion."), null, "sem limite, \"tudo\" pode ser verdade");
+    h.noLimite();
+    assert.match(h.aviso("Já li tudo o que tem no Notion sobre ele."), /não terminei/, "parou no meio e disse \"tudo\": o código corrige");
+    assert.strictEqual(h.aviso("Li 13 páginas e faltam 87. Quer que eu continue?"), null, "quem admite que faltou não é corrigido");
+    const { NOTA_DO_LIMITE } = require("../brains.js");
+    assert.match(NOTA_DO_LIMITE, /segunda pessoa/, "o resumo do limite fala COM ele");
+    assert.ok(!/não é dele/.test(NOTA_DO_LIMITE), "e a nota não fala dele em terceira pessoa");
+
+    console.log("✓ notion → cofre: 120 páginas com cursor, só relê o que mudou, Anotações e .bak ficam, página do assunto entra no contexto");
+    console.log("✓ honestidade: \"li tudo\" depois do limite é corrigido; resumo em segunda pessoa");
+  } catch (err) {
+    console.error("✗", err);
+    process.exitCode = 1;
+  } finally {
+    servidor.close();
+    fs.rmSync(cofre, { recursive: true, force: true });
+  }
+});
