@@ -324,8 +324,7 @@ const toolDefinitions = [
   {
     name: "run_command",
     description:
-      "Roda um comando de shell (zsh) neste Mac: consultar, instalar, converter, " +
-      "controlar o sistema, rodar scripts.",
+      "Roda comando zsh neste Mac: consultar, instalar, converter, controlar o sistema, scripts.",
     input_schema: {
       type: "object",
       properties: {
@@ -338,9 +337,9 @@ const toolDefinitions = [
   {
     name: "open_target",
     description:
-      "Abre app, arquivo, pasta ou site NA TELA DELE, como o comando 'open'. " +
-      "Só quando ele pedir para abrir/mostrar/ver — não para você consultar algo. " +
-      "Ex.: 'Spotify', 'https://globo.com', '~/Downloads'.",
+      // 29/11/2026: encolheu para caber o navegador sem subir o teto de tokens.
+      "Abre app, arquivo, pasta ou site NA TELA DELE (como 'open'), só quando ele pedir para " +
+      "abrir/mostrar/ver; não para você consultar.",
     input_schema: {
       type: "object",
       properties: { target: { type: "string" } },
@@ -388,8 +387,7 @@ const toolDefinitions = [
   {
     name: "edit_file",
     description:
-      "Troca um trecho exato por outro, preservando o resto. " +
-      "O trecho antigo precisa aparecer uma única vez no arquivo.",
+      "Troca um trecho exato por outro; o antigo precisa aparecer uma vez só.",
     input_schema: {
       type: "object",
       properties: {
@@ -414,7 +412,7 @@ const toolDefinitions = [
   },
   {
     name: "list_directory",
-    description: "Lista uma pasta, com tamanho e data de modificação.",
+    description: "Lista uma pasta, com tamanho e data.",
     input_schema: {
       type: "object",
       properties: { dirpath: { type: "string", description: "Vazio = pasta do usuário." } },
@@ -422,7 +420,7 @@ const toolDefinitions = [
   },
   {
     name: "find_files",
-    description: "Busca no disco (Spotlight) por nome ou texto.",
+    description: "Busca no disco (Spotlight), por nome ou texto.",
     input_schema: {
       type: "object",
       properties: {
@@ -430,7 +428,7 @@ const toolDefinitions = [
         dirpath: { type: "string", description: "Limitar a esta pasta." },
         por_conteudo: {
           type: "boolean",
-          description: "True procura DENTRO dos arquivos; padrão é pelo nome.",
+          description: "True procura DENTRO dos arquivos.",
         },
       },
       required: ["query"],
@@ -474,8 +472,7 @@ const toolDefinitions = [
   {
     name: "criar_pdf",
     description:
-      "Escreve um PDF no disco. Conteúdo em Markdown, o " +
-      "documento inteiro numa chamada só. Nunca salve .md/.txt como PDF.",
+      "PDF no disco: o documento inteiro em Markdown, numa chamada. Nunca .md/.txt como PDF.",
     input_schema: {
       type: "object",
       properties: {
@@ -537,8 +534,7 @@ const toolDefinitions = [
   {
     name: "web_search",
     description:
-      "Pesquisa na internet e devolve a resposta com as fontes. Use sempre que a pergunta " +
-      "depender de informação atual ou de algo que você não tenha certeza. Não adivinhe: pesquise.",
+      "Pesquisa na internet (resposta e fontes). Informação atual ou incerta: não adivinhe, pesquise.",
     input_schema: {
       type: "object",
       properties: { query: { type: "string" } },
@@ -554,9 +550,25 @@ const toolDefinitions = [
       properties: { consulta: { type: "string" }, id: { type: "string" } },
     },
   },
+  // ---------------- navegador (29/11/2026, navegador.js) ----------------
+  {
+    name: "navegador",
+    description: "Navegador logado dele (sistema do trabalho). acao: abrir url, ler, clicar/digitar no alvo N, voltar, aprender (telas no cofre; texto=nome).",
+    input_schema: {
+      type: "object",
+      properties: {
+        acao: { type: "string" },
+        url: { type: "string" },
+        alvo: { type: "integer" },
+        texto: { type: "string" },
+        confirmed: { type: "boolean" },
+      },
+      required: ["acao"],
+    },
+  },
   {
     name: "read_webpage",
-    description: "Texto de uma página web: depois de pesquisar, ou quando ele mandar um link.",
+    description: "Texto de página pública: depois de pesquisar, ou de um link dele.",
     input_schema: {
       type: "object",
       properties: { url: { type: "string" } },
@@ -567,7 +579,7 @@ const toolDefinitions = [
   // ---------------- avisos e lembretes ----------------
   {
     name: "notify",
-    description: "Notificação do macOS agora, para quando a janela pode não estar à vista.",
+    description: "Notificação do macOS, para quando a janela pode não estar à vista.",
     input_schema: {
       type: "object",
       properties: {
@@ -580,7 +592,7 @@ const toolDefinitions = [
   {
     name: "create_reminder",
     description:
-      "Cria um lembrete: na hora marcada eu notifico e falo em voz alta.",
+      "Lembrete: na hora eu notifico e falo em voz alta.",
     input_schema: {
       type: "object",
       properties: {
@@ -641,7 +653,7 @@ const toolDefinitions = [
   },
   {
     name: "listar_lembretes_app",
-    description: "Lembretes pendentes do app Lembretes, com id. Use antes de apagar.",
+    description: "Lembretes pendentes do app Lembretes, com id (antes de apagar).",
     input_schema: { type: "object", properties: { lista: { type: "string" } } },
   },
   {
@@ -681,8 +693,7 @@ const toolDefinitions = [
   {
     name: "consultar_memoria",
     description:
-      "Abre um documento da sua memória e devolve o conteúdo. O índice do que existe já está " +
-      "no seu contexto: quando um documento servir, LEIA antes de responder de cabeça.",
+      "Lê uma nota da memória (o índice está no seu contexto). Se uma servir, LEIA antes de responder de cabeça.",
     input_schema: {
       type: "object",
       properties: { nome: { type: "string", description: "Como aparece no índice." } },
@@ -722,8 +733,7 @@ const toolDefinitions = [
   {
     name: "criar_skill",
     description:
-      "Cria uma skill (comando dele + roteiro que você segue) quando ele pedir, ou quiser " +
-      "repetir algo com um comando só.",
+      "Cria skill (comando dele + roteiro que você segue) quando ele quiser repetir algo com um comando.",
     input_schema: {
       type: "object",
       properties: {
@@ -1328,6 +1338,32 @@ const executors = {
           "Diga ao usuário que você não conseguiu pesquisar agora e qual foi o motivo. " +
           "Não responda de memória como se fosse informação atual.",
       };
+    }
+  },
+
+  async navegador({ acao, url, alvo, texto, confirmed } = {}) {
+    const nav = ctx.navegador;
+    if (!nav) return { error: "o navegador só existe dentro do app (aqui não há janela)." };
+    try {
+      switch (String(acao || "").toLowerCase()) {
+        case "abrir":
+          return await nav.abrir(url);
+        case "ler":
+          return await nav.ler();
+        case "clicar":
+          return await nav.clicar({ alvo, confirmed });
+        case "digitar":
+          return await nav.digitar({ alvo, texto, confirmed });
+        case "voltar":
+          return await nav.voltar();
+        case "aprender":
+          // Em aprender, o texto é o nome do sistema (uma propriedade a menos no schema).
+          return await nav.aprender({ url, sistema: texto });
+        default:
+          return { error: `acao "${acao}" não existe: abrir, ler, clicar, digitar, voltar ou aprender.` };
+      }
+    } catch (err) {
+      return { error: err.message };
     }
   },
 

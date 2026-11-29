@@ -143,6 +143,7 @@ Os mesmos números entram no contexto dela a cada pergunta — por isso ela resp
 
 - **Computador** — rodar comandos, controlar apps por AppleScript, abrir qualquer coisa, ler/escrever/editar arquivos, mandar para o Lixo, listar pastas, procurar no disco pelo Spotlight, ler o estado da máquina, área de transferência.
 - **Internet** — pesquisar na web (corrente de buscadores, com as fontes) e ler o texto de qualquer página, inclusive as que bloqueiam robô.
+- **Navegador** — abrir um sistema web com o seu login (o do trabalho, por exemplo), ler as telas, clicar, preencher e aprender o sistema inteiro para o cofre. Ver "O navegador dela".
 - **Documentos** — ler PDF do disco, inclusive escaneado (OCR).
 - **Avisos** — notificação do macOS na hora, e lembretes que disparam notificação + fala na hora marcada (sobrevivem a fechar o app; se a hora passou com ele fechado, ela avisa assim que abre, dizendo que atrasou).
 - **Memória** — consultar e escrever processos e fatos no cofre de `.md` (seção acima).
@@ -336,6 +337,31 @@ Se **todos** estiverem de molho, os descansos são ignorados: a trava existe par
 **Leitura de página com reserva.** Quando o site bloqueia quem não é navegador, ou só monta o conteúdo com JavaScript, a leitura direta volta vazia. Nesse caso ela tenta pelo `r.jina.ai`, que busca pelo servidor dele e devolve markdown — sem chave.
 
 Resposta de reserva vem **anunciada como reserva**. Se nenhum funcionar, ela diz que não conseguiu pesquisar, com a lista do que falhou, em vez de responder de memória como se fosse informação atual.
+
+## O navegador dela
+
+`read_webpage` é um GET solto: num sistema com login só vê a tela de login, e num sistema montado em JavaScript vê uma página vazia. Por isso ela tem um navegador de verdade (`navegador.js`, 29/11/2026): uma janela própria do Electron, **"Navegador da Sexta-Feira"**, com sessão separada e persistente (`persist:navegador`). Você entra uma vez no sistema, com o seu usuário e a sua senha, e os cookies ficam para as próximas vezes. Fechar a janela não desloga.
+
+Peça em português: *"abre o sistema em https://… e me diz o que tem na tela"*, *"clica em Pedidos"*, *"aprende o sistema do trabalho, chama de ERP"*. A ferramenta é uma só (`navegador`, com `acao`: abrir, ler, clicar, digitar, voltar, aprender). Cada leitura devolve o texto da tela e os itens numerados (links, botões, campos), e ela clica ou digita pelo número.
+
+**Aprender** percorre as telas pelos links, até 25 por vez (dá para chamar de novo: ela continua de onde parou), e grava no cofre:
+
+- `sistemas/<nome>.md`: o mapa, com todas as telas. **É a única nota do sistema que entra no índice**, então perguntar do sistema já abre o mapa.
+- `sistemas/<nome>/<tela>.md`: uma nota por tela, com seções, menu, campos, botões, colunas das tabelas, para onde ela leva e um trecho curto do texto. Ficam fora do índice (um sistema de 60 telas expulsaria os seus fatos) e abrem pelo nome que o mapa mostra.
+- Cada nota tem uma seção **Anotações**, que é sua e dela: aprender de novo atualiza a tela, guarda `.bak` e mantém essa seção.
+
+O que ela **não** faz, e o código garante (`test/navegador.test.js`):
+
+| Trava | Por quê |
+| --- | --- |
+| Não digita em campo de senha nem em formulário de login | a senha é sua; tela de login volta com um aviso para você entrar na janela |
+| Clique que muda dado pede o sim: excluir, salvar, enviar, aprovar, pagar, processar, cancelar, sair... e todo botão que manda formulário POST | é sistema de trabalho; navegar, filtrar e pesquisar seguem livres |
+| A exploração só segue links do mesmo endereço: nunca botão, nunca "Sair", nunca arquivo para baixar, nunca outro site | aprender não pode mudar nada nem deslogar você |
+| `/clientes/1` e `/clientes/2` são a mesma tela | ela aprende a forma da ficha uma vez, em vez de percorrer os seus clientes um por um |
+| As linhas das tabelas não vão para o cofre | o que ensina é a forma das telas (colunas, campos), não os dados de cada registro |
+| Download é cancelado; pop-up abre na mesma janela | ela lê a tela, não baixa arquivo |
+
+A verificação de certificado continua ligada. Um sistema interno com certificado próprio que o macOS não reconhece não abre; ela vai dizer o erro.
 
 ## PDF, inclusive escaneado
 

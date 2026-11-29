@@ -201,7 +201,7 @@ const hora = (h, m = 0) => new Date(2026, 10, 26, h, m).getTime();
   });
   await teste("ferramenta de ação nunca vira intenção local", () => {
     const pe = new Pensamento();
-    for (const f of ["create_reminder", "send_message", "trash_file", "web_search", "run_command"]) {
+    for (const f of ["create_reminder", "send_message", "trash_file", "web_search", "run_command", "navegador"]) {
       pe.avaliar("faz isso");
       assert.notStrictEqual(pe.aposAgente("faz isso pra mim " + f, [f]), "lembretes");
     }

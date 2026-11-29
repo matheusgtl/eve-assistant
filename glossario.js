@@ -42,6 +42,7 @@ function secoes(nome) {
         ["Aprendizado", "um erro que ela cometeu e o jeito certo, para não repetir. Mora em `aprendizados/`, mapa em [[APRENDIZADOS]]."],
         ["Conversa", "o diário de uma conversa com você, com data, hora e as notas que ela usou. Mora em `Conversas/`, índice em [[CONVERSAS]]."],
         ["Skill", "um comando que você ensinou, com passos fixos. Mora em `Skills/`."],
+        ["Sistema", "um site ou sistema web que ela aprendeu pelo navegador dela. O mapa (`sistemas/<nome>`) lista as telas; cada tela tem a sua nota, com campos, botões, colunas e para onde leva. A seção Anotações de cada uma é de vocês."],
         ["Quando", "a linha no topo de cada nota que diz em que situação ela deve ser aberta. \"nunca\" quer dizer: é para você ler, não viaja nas perguntas."],
         ["Ligações", "os links `[[...]]` entre notas. São o que faz o grafo do Obsidian mostrar uma rede só, em vez de pastas soltas."],
         ["Gerado automaticamente", "nota que o código reescreve a cada abertura (como esta). Editar à mão não adianta: a verdade são os arquivos que ela resume."],
@@ -146,6 +147,7 @@ function gruposDeTravas() {
         "**AppleScript** passa pela mesma régua: não é atalho em volta do terminal.",
         "**Lixo:** fora da pasta dele, ou a pasta inteira dele, pede o sim.",
         "**Mensagem para outra pessoa:** nada sai sem o sim; antes, ela lê em voz alta para quem vai e o que diz.",
+        "**Navegador:** clique que muda dado no sistema (excluir, salvar, enviar, aprovar, pagar, processar, sair) ou que manda formulário POST pede o sim. Navegar, filtrar e pesquisar seguem livres. Senha é dele: ela não digita em tela de login.",
         // 27/11: a lista que eu disse a ele no chat punha "apagar evento/gasto"
         // aqui. Não é verdade: esses não pedem o sim. A nota diz o que existe.
         "**Sem sim, mas com rede de proteção:** `write_file` por cima de arquivo que existe guarda uma cópia `.bak`; apagar evento ou lembrete só com o id que veio da lista (id inventado ou misturado é recusado); o livro de gastos guarda backup do mês.",
@@ -171,6 +173,7 @@ function gruposDeTravas() {
         "Texto novo que apagaria demais da nota antiga é recusado.",
         "`write_file` e `edit_file` não gravam no cofre: o caminho é `anotar_memoria`.",
         "Nota duplicada não nasce: se já existe uma sobre o assunto, ela reescreve aquela.",
+        "**Sistemas aprendidos** (`sistemas/`): a exploração só segue links do mesmo endereço (nunca botão, sair, arquivo nem outro site), aprende um registro por tela (`/clientes/1` e `/2` são a mesma) e não guarda as linhas das tabelas. Reaprender guarda `.bak` e mantém a seção Anotações.",
       ],
     ],
     [

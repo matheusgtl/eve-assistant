@@ -271,6 +271,10 @@ async function listarArquivos(raiz, relativo = "") {
     // .obsidian é configuração do editor; .trash é lixeira dele.
     if (item.name.startsWith(".")) continue;
     if (!relativo && item.isDirectory() && FORA_DA_MEMORIA.has(item.name.toLowerCase())) continue;
+    // sistemas/: só o mapa de cada sistema entra no índice. As telas
+    // (sistemas/<sistema>/*.md) ficam fora: um sistema de 60 telas expulsaria
+    // os fatos dele do índice que viaja em toda pergunta (navegador.js).
+    if (relativo.toLowerCase() === "sistemas" && item.isDirectory()) continue;
     const rel = relativo ? path.join(relativo, item.name) : item.name;
     if (item.isDirectory()) {
       achados.push(...(await listarArquivos(raiz, rel)));
@@ -485,6 +489,21 @@ class Memoria {
       itens.find((i) => path.basename(i.nome) === path.basename(pedido)) ||
       itens.find((i) => i.nome.toLowerCase().includes(pedido.toLowerCase()));
 
+    // Tela de sistema aprendida pelo navegador: fora do índice, mas abre
+    // pelo nome que o mapa do sistema mostra.
+    if (/^sistemas\/[^/]+\/./i.test(pedido)) {
+      const arquivo = path.resolve(this.pasta, pedido + ".md");
+      if (arquivo.startsWith(path.resolve(this.pasta) + path.sep) && fs.existsSync(arquivo)) {
+        const { dados, corpo } = lerFrontmatter(await fsp.readFile(arquivo, "utf8"));
+        return {
+          nome: pedido,
+          quando: dados.quando,
+          conteudo: corpo.trim().slice(0, LIMITE_LEITURA),
+          truncado: corpo.length > LIMITE_LEITURA || undefined,
+        };
+      }
+    }
+
     if (!alvo) {
       return {
         erro: `não existe "${pedido}" na memória`,
@@ -693,6 +712,25 @@ class Memoria {
     };
   }
 
+  /// Grava uma nota que o CÓDIGO gera (hoje, as telas e o mapa de um sistema,
+  /// do navegador.js). Não passa pelas guardas do anotar — o texto não vem do
+  /// modelo —, mas segue a regra da memória: só dentro do cofre, e quem
+  /// reescreve guarda .bak antes.
+  async gravarGerada(relativo, texto) {
+    const raiz = path.resolve(this.pasta);
+    const arquivo = path.resolve(raiz, relativo);
+    if (!arquivo.startsWith(raiz + path.sep) || !arquivo.endsWith(".md")) throw new Error(`fora do cofre: ${relativo}`);
+    await fsp.mkdir(path.dirname(arquivo), { recursive: true });
+    if (fs.existsSync(arquivo)) {
+      const antes = await fsp.readFile(arquivo, "utf8");
+      if (antes === texto) return { ok: true, igual: true };
+      await fsp.copyFile(arquivo, arquivo + ".bak");
+    }
+    await fsp.writeFile(arquivo, texto);
+    this.cache = null;
+    return { ok: true };
+  }
+
   /// Link nos dois sentidos. Quando a nota da igreja aponta para a Hortência,
   /// a da Hortência passa a apontar para a igreja — sem isso, quem abre a
   /// Hortência não fica sabendo que existe a outra, e o grafo só tem setas que
@@ -741,7 +779,7 @@ class Memoria {
         "Ver também: [[CEREBRO]] · [[APRENDIZADOS]] · [[CONVERSAS]]",
         "",
       ];
-      for (const grupo of ["processos", "fatos", "aprendizados"]) {
+      for (const grupo of ["processos", "fatos", "aprendizados", "sistemas"]) {
         const doGrupo = itens.filter((i) => i.nome.startsWith(grupo + "/"));
         if (!doGrupo.length) continue;
         linhas.push(`## ${grupo}`, "");

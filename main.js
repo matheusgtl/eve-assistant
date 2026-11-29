@@ -54,6 +54,7 @@ const { Aprendizados, pareceCorrecao, gerarCerebro } = require("./aprendizados.j
 const { gerarGlossario, gerarTravas } = require("./glossario.js");
 const { Honestidade } = require("./honestidade.js");
 const { Notion } = require("./notion.js");
+const { Navegador } = require("./navegador.js");
 const web = require("./web.js");
 
 // Fixa o nome ANTES de qualquer getPath: o app empacotado e o `npm start`
@@ -2307,6 +2308,17 @@ app.whenReady().then(() => {
   // o app: a lista de liberados nasce do que foi gravado.
   for (const item of lerHistorico()) liberarArquivo(item.arquivo?.caminho);
 
+  // O navegador dela (navegador.js, 29/11/2026): uma janela própria com sessão
+  // PERSISTENTE ("persist:navegador"), separada da janela dela. Ele entra uma
+  // vez no sistema com a senha dele e os cookies ficam; ela nunca digita senha.
+  ferramentas.configurar({
+    navegador: new Navegador({
+      aba: abaDoNavegador(),
+      memoria: () => memoria,
+      onDebug: (msg) => log(msg),
+    }),
+  });
+
   // O pedido de sim é da conversa que pediu (escolhas.js).
   ferramentas.confirmacoes.quemPede = () => sessoes.ctx.getStore()?.id ?? null;
   ferramentas.configurar({
@@ -2442,6 +2454,72 @@ app.whenReady().then(() => {
 });
 
 app.on("window-all-closed", () => app.quit());
+
+/// A "aba" que o navegador.js usa: as cinco funções em volta de uma
+/// BrowserWindow. A janela nasce na primeira vez e, se ele fechar, nasce de
+/// novo na próxima — o login continua, porque mora na partição.
+function abaDoNavegador() {
+  let janela = null;
+  const PRAZO = 30_000;
+  const criar = () => {
+    if (janela && !janela.isDestroyed()) return janela;
+    janela = new BrowserWindow({
+      width: 1280,
+      height: 860,
+      show: false,
+      title: "Navegador da Sexta-Feira",
+      webPreferences: {
+        partition: "persist:navegador",
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+      },
+    });
+    const wc = janela.webContents;
+    // Pop-up e target=_blank abrem na mesma janela: ela só enxerga uma tela.
+    wc.setWindowOpenHandler(({ url }) => {
+      if (/^https?:/i.test(url)) wc.loadURL(url).catch(() => {});
+      return { action: "deny" };
+    });
+    // Arquivo não baixa sozinho: o que ela lê é a tela.
+    wc.session.on("will-download", (_e, item) => {
+      log("navegador: download cancelado:", item.getFilename());
+      item.cancel();
+    });
+    janela.on("closed", () => (janela = null));
+    return janela;
+  };
+  const comPrazo = (promessa) =>
+    Promise.race([
+      promessa,
+      new Promise((_, rej) => setTimeout(() => rej(new Error("a página demorou mais de 30 s para abrir")), PRAZO)),
+    ]);
+  const parar = (wc) => new Promise((ok) => (wc.isLoading() ? wc.once("did-stop-loading", ok) : ok()));
+  return {
+    mostrar: () => {
+      const j = criar();
+      if (!j.isVisible()) j.showInactive();
+    },
+    carregar: async (url) => {
+      const wc = criar().webContents;
+      try {
+        await comPrazo(wc.loadURL(url));
+      } catch (err) {
+        // Redirecionamento (login → painel) chega como ERR_ABORTED: a página abriu.
+        if (!/ERR_ABORTED/.test(err.message)) throw err;
+        await comPrazo(parar(wc));
+      }
+    },
+    executar: (js) => criar().webContents.executeJavaScript(js, true),
+    url: () => (janela && !janela.isDestroyed() ? janela.webContents.getURL() : ""),
+    voltar: async () => {
+      const wc = criar().webContents;
+      if (!wc.navigationHistory.canGoBack()) throw new Error("não há tela anterior");
+      wc.navigationHistory.goBack();
+      await comPrazo(parar(wc));
+    },
+  };
+}
 
 app.on("before-quit", () => {
   saindo = true;

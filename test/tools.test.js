@@ -27,7 +27,7 @@ const chamar = async (nome, args) => JSON.parse(await runTool(nome, args));
     "edit_file", "trash_file", "list_directory", "find_files", "system_status",
     "clipboard", "web_search", "read_webpage", "notify", "create_reminder",
     "list_reminders", "cancel_reminder", "send_message",
-    "consultar_memoria", "anotar_memoria",
+    "consultar_memoria", "anotar_memoria", "navegador",
   ]) {
     assert.ok(nomes.includes(obrigatoria), `falta a ferramenta ${obrigatoria}`);
   }
@@ -104,6 +104,9 @@ const chamar = async (nome, args) => JSON.parse(await runTool(nome, args));
   // livro) couberam encolhendo a descrição do criar_pdf. 2.798 tokens.
   // 27/11/2026: a ferramenta notion (36) coube encolhendo applescript,
   // criar_skill, find_files e read_webpage. 2.798 tokens, 78 por ferramenta.
+  // 29/11/2026: a ferramenta navegador (37) coube encolhendo open_target,
+  // edit_file, consultar_memoria, criar_skill, web_search, run_command,
+  // criar_pdf e outras; acao sem enum. 2.796 tokens, 76 por ferramenta.
   assert.ok(tokens < 2800, `as ferramentas somam ~${tokens} tokens (teto: 2800)`);
   assert.ok(porFerramenta < 80, `~${porFerramenta.toFixed(0)} tokens por ferramenta (teto: 80)`);
 
