@@ -70,7 +70,15 @@ function abaFalsa() {
     if (/\/logout/.test(url)) throw new Error("o teste não deixa deslogar");
     aba.carregados.push(url);
     if (aba.atual) aba.historico.push(aba.atual);
-    aba.atual = !aba.logado && !/\/login/.test(url) ? O + "/login" : url;
+    const barrado = !aba.logado && !/\/login/.test(url);
+    if (barrado) aba.depoisDoLogin = url;
+    aba.atual = barrado ? O + "/login" : url;
+  };
+  aba.focar = () => (aba.focada = (aba.focada || 0) + 1);
+  // Ele entra na janela: o sistema manda para a tela que ele tinha pedido.
+  aba.entrar = () => {
+    aba.logado = true;
+    aba.atual = aba.depoisDoLogin || O + "/";
   };
   aba.voltar = async () => {
     aba.atual = aba.historico.pop();
@@ -126,7 +134,8 @@ function abaFalsa() {
   const memoria = new Memoria({ pasta: cofre });
   await memoria.preparar();
   const aba = abaFalsa();
-  const nav = new Navegador({ aba, memoria, espera: 0 });
+  const avisos = [];
+  const nav = new Navegador({ aba, memoria, espera: 0, prazoLogin: 40, intervaloLogin: 5, avisar: (m) => avisos.push(m) });
   configurar({ navegador: nav });
   const chamar = async (args) => JSON.parse(await runTool("navegador", args));
 
@@ -163,12 +172,41 @@ function abaFalsa() {
 
   // Login: senha é dele. Nem a senha nem o usuário do formulário de login.
   aba.logado = false;
-  const login = await chamar({ acao: "abrir", url: O + "/clientes" });
-  assert.match(login.aviso, /login/, "tela de login avisa que é ele quem entra");
+  const login = await chamar({ acao: "abrir", url: O + "/ajuda" });
+  assert.match(login.aviso || "", /login/, `tela de login avisa que é ele quem entra: ${JSON.stringify(login)}`);
   assert.match((await chamar({ acao: "digitar", alvo: 2, texto: "123" })).error, /senha é dele/);
   assert.match((await chamar({ acao: "digitar", alvo: 1, texto: "matheus" })).error, /senha é dele/);
   assert.strictEqual(aba.digitados.filter((d) => /123|matheus/.test(d.js)).length, 0, "nada foi digitado no login");
   aba.logado = true;
+
+  // 29/11/2026, 15:39 (log): ela abriu o intraesd, caiu no login e parou —
+  // "sempre fica parada e reabre e cai na tela de login". Agora ela traz a
+  // janela para a frente, avisa, ESPERA ele entrar e segue da tela pedida.
+  aba.logado = false;
+  avisos.length = 0;
+  const focadaAntes = aba.focada || 0;
+  setTimeout(() => aba.entrar(), 15);
+  const navNova = new Navegador({ aba, memoria, espera: 0, prazoLogin: 2000, intervaloLogin: 5, avisar: (m) => avisos.push(m) });
+  configurar({ navegador: navNova });
+  const entrou = await chamar({ acao: "abrir", url: O + "/pedidos" });
+  assert.strictEqual(entrou.url, O + "/pedidos", `depois do login ela segue na tela pedida: ${JSON.stringify(entrou)}`);
+  assert.ok(!entrou.aviso, "a tela depois do login não é login");
+  assert.ok((aba.focada || 0) > focadaAntes, "a janela vem para a frente para ele entrar");
+  assert.match(avisos.join(" "), /login/i, "ela avisa que está esperando o login");
+
+  // Abrir de novo a tela em que ela já está não recarrega (recarregar jogava
+  // ele de volta ao início).
+  const cargas = aba.carregados.length;
+  assert.strictEqual((await chamar({ acao: "abrir", url: O + "/pedidos" })).url, O + "/pedidos");
+  assert.strictEqual(aba.carregados.length, cargas, "a mesma tela não é recarregada");
+
+  // Esperou e ele não entrou: diz para ler (não abrir) quando ele avisar.
+  aba.logado = false;
+  const parado = await new Navegador({ aba, memoria, espera: 0, prazoLogin: 30, intervaloLogin: 5 }).abrir(O + "/clientes");
+  assert.match(parado.aviso, /ler/, "sem login no prazo, a dica é ler quando ele avisar");
+  assert.match(parado.aviso, /não abra de novo/);
+  aba.logado = true;
+  configurar({ navegador: nav });
 
   // Voltar.
   await chamar({ acao: "abrir", url: O + "/" });
@@ -218,7 +256,7 @@ function abaFalsa() {
   assert.ok(fs.existsSync(arqPedidos + ".bak"), "reescrever guarda backup");
 
   // Sistema grande: para no teto e continua de onde parou.
-  const nav2 = new Navegador({ aba: abaFalsa(), memoria, espera: 0 });
+  const nav2 = new Navegador({ aba: abaFalsa(), memoria, espera: 0, prazoLogin: 30, intervaloLogin: 5 });
   const parte1 = await nav2.aprender({ url: O + "/", sistema: "Grande", limite: 2 });
   assert.strictEqual(parte1.telas.length, 2);
   assert.ok(parte1.faltaram > 0 && /de novo/.test(parte1.dica));
@@ -230,12 +268,24 @@ function abaFalsa() {
 
   // Sessão que cai no login no meio: para, avisa, e não perde a fila.
   const aba3 = abaFalsa();
-  const nav3 = new Navegador({ aba: aba3, memoria, espera: 0 });
+  const nav3 = new Navegador({ aba: aba3, memoria, espera: 0, prazoLogin: 30, intervaloLogin: 5 });
   await nav3.abrir(O + "/");
   aba3.logado = false;
   const caiu = await nav3.aprender({ sistema: "Caiu" });
   assert.match(caiu.problemas.join(" "), /login/);
   assert.ok(caiu.faltaram > 0);
+
+  // read_webpage numa tela de login: antes voltava "ok" com o texto do login
+  // e ela seguia pesquisando no Google (log de 29/11, 15:39). Agora manda
+  // para o navegador dela.
+  configurar({
+    web: { lerPagina: async (url) => ({ url, titulo: "Entrar", texto: "Usuário Senha Entrar", login: true }) },
+  });
+  const rw = JSON.parse(await runTool("read_webpage", { url: O + "/modulos.html" }));
+  assert.ok(rw.error && rw.use === "navegador", `read_webpage no login manda para o navegador: ${JSON.stringify(rw)}`);
+  configurar({ web: require("../web.js") });
+  assert.strictEqual(require("../web.js").htmlParaTexto('<form><input type="password" name="s"></form>').login, true);
+  assert.ok(!require("../web.js").htmlParaTexto("<p>artigo sobre senha</p>").login, "falar de senha não é login");
 
   // Sem janela (linha de comando, testes antigos): erro claro.
   configurar({ navegador: null });

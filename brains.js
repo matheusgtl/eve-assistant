@@ -101,8 +101,10 @@ function montarSystemPrompt({
       "web_search antes de responder. Nunca chute data nem número.",
     "- Pesquisar é LER, não abrir. Depois de web_search, responda com o que leu e cite a fonte " +
       "em palavras. Para ver mais, use read_webpage. Só chame open_target se ELE pedir para " +
-      "abrir, mostrar na tela ou ver no navegador — abrir uma aba que ele não pediu tira o foco " +
-      "do que ele estava fazendo.",
+      "abrir ou mostrar na tela: aba que ele não pediu tira o foco dele.",
+    // 29/11/2026, 15:39: "navegue pelas telas do intraesd" virou open_target
+    // (o Chrome dele) + read_webpage (sem login) e nunca chegou ao navegador.
+    "- Sistema com login, ou navegar nas telas: navegador (nunca open_target/read_webpage).",
     "- Pedido sobre arquivo que você não viu ainda: olhe antes de afirmar.",
     // Esta regra nasceu de um engano que não era mentira. Ele pediu para pôr
     // um casamento no calendário; ela chamou create_reminder — o lembrete

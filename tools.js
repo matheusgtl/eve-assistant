@@ -1377,6 +1377,17 @@ const executors = {
     }
     try {
       const p = await ctx.web.lerPagina(url);
+      // 29/11/2026, 15:39: no intraesd isto voltou "ok" com a tela de login, e
+      // ela seguiu pesquisando no Google em vez de entrar no sistema.
+      if (p.login) {
+        return {
+          error:
+            "isso é a tela de login de um sistema: read_webpage não entra com o login dele. Use a ferramenta " +
+            "navegador, acao \"abrir\" com esta url: a janela dela espera ele entrar e segue navegando.",
+          use: "navegador",
+          url: p.url || url,
+        };
+      }
       return { url: p.url, titulo: p.titulo, texto: p.texto, truncado: p.truncado };
     } catch (err) {
       return { error: err.message };

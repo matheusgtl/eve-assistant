@@ -43,6 +43,21 @@ const TRECHO_NA_NOTA = 1_500; // texto da tela que vai para a nota no cofre
 const APRENDER_PADRAO = 25; // telas por exploração
 const APRENDER_MAXIMO = 60;
 const PASTA_SISTEMAS = "sistemas";
+const PRAZO_LOGIN = 3 * 60_000; // quanto ela espera ele entrar na janela
+
+/// O mesmo endereço, sem contar barra no fim nem âncora.
+function mesmoEndereco(a, b) {
+  const norma = (x) => {
+    try {
+      const u = new URL(x);
+      if (!/^#!?\//.test(u.hash)) u.hash = "";
+      return u.href.replace(/\/+$/, "");
+    } catch {
+      return String(x || "");
+    }
+  };
+  return !!a && norma(a) === norma(b);
+}
 const MARCA_ANOTACOES = "## Anotações";
 
 // O que um clique pode fazer de irreversível num sistema de trabalho. Fica no
@@ -146,7 +161,9 @@ const EXTRAIR = `(() => {
     titulos,
     menus,
     colunas,
-    senha: !!document.querySelector("input[type=password]"),
+    // Só campo de senha VISÍVEL é login: sistema logado costuma ter um "trocar
+    // senha" escondido no DOM, e contar esse travaria tudo como se fosse login.
+    senha: [...document.querySelectorAll("input[type=password]")].some(visivel),
   };
 })()`;
 
@@ -269,8 +286,9 @@ function resumoDaTela(t, { de = 0 } = {}) {
   if (de + LIMITE_TEXTO < texto.length) r.truncado = `texto cortado em ${LIMITE_TEXTO} caracteres`;
   if (t.senha) {
     r.aviso =
-      "esta tela pede login. Senha é dele: peça para ele entrar na janela do navegador que está aberta " +
-      "e chame de novo depois. Nunca peça a senha no chat.";
+      "esta tela ainda pede login e eu esperei ele entrar, sem sucesso. Senha é dele: peça para ele entrar " +
+      "na janela \"Navegador da Sexta-Feira\" e avisar. Quando ele avisar, chame acao \"ler\" (não abra de " +
+      "novo: recarregar pode voltar ao login). Nunca peça a senha no chat.";
   }
   return r;
 }
@@ -331,8 +349,13 @@ function notaDaTela(t, { sistema, leva = [] }) {
 class Navegador {
   /// aba: { carregar(url), executar(js), url(), voltar(), mostrar() } — do main.js.
   /// memoria: a Memoria (só a `pasta` é usada, e o `cache` é limpo ao gravar).
-  constructor({ aba, memoria, onDebug, espera = 900 } = {}) {
+  /// avisar: mensagem curta na tela dela (o main manda como aviso). prazoLogin:
+  /// quanto ela espera ele entrar na janela antes de devolver a vez.
+  constructor({ aba, memoria, onDebug, avisar, espera = 900, prazoLogin = PRAZO_LOGIN, intervaloLogin = 1_500 } = {}) {
     this.aba = aba;
+    this.avisar = avisar || (() => {});
+    this.prazoLogin = prazoLogin;
+    this.intervaloLogin = intervaloLogin;
     this._memoria = memoria; // a Memoria, ou uma função que a devolve (no main ela nasce depois)
     this.onDebug = onDebug || (() => {});
     this.espera = espera;
@@ -355,20 +378,56 @@ class Navegador {
     if (this.espera) await new Promise((r) => setTimeout(r, this.espera));
   }
 
+  /// Tela de login: traz a janela para a frente, avisa e ESPERA ele entrar,
+  /// relendo a tela até o campo de senha sumir (ou o prazo acabar). É o que
+  /// faltava em 29/11/2026, 15:39: ela parava no login e, ao ser chamada de
+  /// novo, reabria a página e caía no login outra vez.
+  async esperarLogin(t) {
+    if (!t?.senha || !this.prazoLogin) return t;
+    this.aba.mostrar?.();
+    this.aba.focar?.();
+    this.avisar("Faça o login na janela do navegador da Sexta-Feira. Eu espero e continuo daí.");
+    this.onDebug("navegador: tela de login, esperando ele entrar");
+    const fim = Date.now() + this.prazoLogin;
+    while (Date.now() < fim) {
+      await new Promise((r) => setTimeout(r, this.intervaloLogin));
+      if (!this.aba.url()) break; // ele fechou a janela
+      let agora;
+      try {
+        agora = await this.lerTela();
+      } catch {
+        continue; // a página está trocando (o envio do login): tenta de novo
+      }
+      if (!agora.senha) {
+        await this.assentar();
+        this.onDebug("navegador: ele entrou, seguindo");
+        this.avisar("Entrou. Seguindo no sistema.");
+        return this.lerTela();
+      }
+      t = agora;
+    }
+    this.onDebug("navegador: o prazo do login acabou");
+    return t;
+  }
+
   async abrir(url) {
     if (!url) return { error: "diga o endereço (url) para abrir" };
     if (temSegredo(url)) return { error: "o link levava uma chave secreta dele. Chave nunca vai para a web." };
     if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(url)) url = (/^(localhost|127\.|\d+\.\d+\.\d+\.\d+)/.test(url) ? "http://" : "https://") + url;
     if (!/^https?:\/\//i.test(url)) return { error: "só abro endereços http ou https" };
     this.aba.mostrar?.();
-    await this.aba.carregar(url);
-    await this.assentar();
-    return resumoDaTela(await this.lerTela());
+    // Já está nesta tela (ele acabou de entrar, ou ela pediu de novo): não
+    // recarrega. Recarregar perdia o que ele fez na tela e podia voltar ao login.
+    if (!mesmoEndereco(this.aba.url(), url)) {
+      await this.aba.carregar(url);
+      await this.assentar();
+    }
+    return resumoDaTela(await this.esperarLogin(await this.lerTela()));
   }
 
   async ler({ de = 0 } = {}) {
     if (!this.aba.url()) return { error: "o navegador ainda não abriu nada: use acao \"abrir\" com a url" };
-    return resumoDaTela(await this.lerTela(), { de: Math.max(0, Number(de) || 0) });
+    return resumoDaTela(await this.esperarLogin(await this.lerTela()), { de: Math.max(0, Number(de) || 0) });
   }
 
   itemDaUltima(alvo) {
@@ -449,7 +508,7 @@ class Navegador {
       return { error: "diga a url do sistema (ou abra a tela antes)" };
     }
     const teto = Math.min(APRENDER_MAXIMO, Math.max(1, Number(limite) || APRENDER_PADRAO));
-    const inicio = await this.lerTela();
+    const inicio = await this.esperarLogin(await this.lerTela());
     if (inicio.senha) return resumoDaTela(inicio);
     const origem = new URL(inicio.url).origin;
 
@@ -476,8 +535,14 @@ class Navegador {
       try {
         await this.aba.carregar(href);
         await this.assentar();
-        const t = await this.lerTela();
-        // Caiu no login (a sessão expirou): para aqui, sem perder a fila.
+        let t = await this.lerTela();
+        // A sessão caiu no meio: espera ele entrar de novo e refaz esta tela.
+        if (t.senha && (t = await this.esperarLogin(t)) && !t.senha && chaveDaTela(t.url) !== chave) {
+          await this.aba.carregar(href);
+          await this.assentar();
+          t = await this.lerTela();
+        }
+        // Ele não entrou no prazo: para aqui, sem perder a fila.
         if (t.senha) {
           fila.unshift({ chave, href });
           pulos.push("a sessão caiu no login no meio do caminho; parei ali (peça para ele entrar de novo)");
@@ -626,4 +691,6 @@ module.exports = {
   MARCA_ANOTACOES,
   APRENDER_PADRAO,
   APRENDER_MAXIMO,
+  PRAZO_LOGIN,
+  mesmoEndereco,
 };

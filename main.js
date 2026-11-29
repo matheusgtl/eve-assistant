@@ -2316,6 +2316,12 @@ app.whenReady().then(() => {
       aba: abaDoNavegador(),
       memoria: () => memoria,
       onDebug: (msg) => log(msg),
+      // Ele está olhando a janela do navegador, não a dela: o aviso vai na tela
+      // dela e como notificação do macOS.
+      avisar: (mensagem) => {
+        send("ev:notice", { message: mensagem });
+        notificar({ titulo: loadConfig().nome || "Sexta-Feira", mensagem }).catch(() => {});
+      },
     }),
   });
 
@@ -2499,6 +2505,14 @@ function abaDoNavegador() {
     mostrar: () => {
       const j = criar();
       if (!j.isVisible()) j.showInactive();
+    },
+    // Login: a janela vem para a frente, com foco, para ele digitar a senha.
+    focar: () => {
+      const j = criar();
+      if (j.isMinimized()) j.restore();
+      j.show();
+      j.focus();
+      app.focus({ steal: true });
     },
     carregar: async (url) => {
       const wc = criar().webContents;

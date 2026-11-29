@@ -377,7 +377,10 @@ function htmlParaTexto(html) {
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 
-  return { titulo: titulo.replace(/\s+/g, " ").trim(), texto: t };
+  // Tela de login (campo de senha no formulário): o read_webpage não entra
+  // com o login dele, e o texto dela não é o sistema. Ver read_webpage.
+  const login = /<input\b[^>]*\btype\s*=\s*["']?password\b/i.test(html) || undefined;
+  return { titulo: titulo.replace(/\s+/g, " ").trim(), texto: t, login };
 }
 
 /// Leitor de reserva: o r.jina.ai busca a página pelo servidor dele, roda o
@@ -421,7 +424,8 @@ async function lerPagina(url) {
   }
 
   // Conteúdo de verdade pelo caminho direto: pronto, sem gastar o leitor externo.
-  if (direto && direto.texto.trim().length >= TEXTO_CURTO) return direto;
+  // Login também volta já: o leitor de reserva veria o mesmo login, sem a marca.
+  if (direto && (direto.login || direto.texto.trim().length >= TEXTO_CURTO)) return direto;
 
   // Não é texto (imagem, vídeo, binário): o leitor de reserva também não vai
   // ajudar, e insistir só atrasaria a resposta.
@@ -457,9 +461,10 @@ async function lerDireto(url) {
     return { url: res.url, titulo: "(JSON)", texto: bruto.slice(0, LIMITE_PAGINA) };
   }
 
-  const { titulo, texto } = htmlParaTexto(bruto);
+  const { titulo, texto, login } = htmlParaTexto(bruto);
   return {
     url: res.url,
+    login,
     titulo,
     texto: texto.slice(0, LIMITE_PAGINA),
     truncado: texto.length > LIMITE_PAGINA,
