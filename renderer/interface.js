@@ -901,15 +901,154 @@ function ajustarAltura() {
 function enviarTexto() {
   const texto = entradaEl.value.trim();
   if (!texto) return;
+  fecharMenuBarra();
   entradaEl.value = "";
   ajustarAltura();
   window.ev.type(texto);
 }
 
+// ---------------------------------------------------------------------------
+// O menu "/" (29/11/2026): como no Claude, "/" no começo do campo abre a lista
+// das skills do cofre, filtrando enquanto ele digita. ↑↓ escolhe, enter roda,
+// tab completa (para escrever algo junto), esc fecha. Quem abre o roteiro da
+// skill é o main (skills.expandir), quando a mensagem chega com a barra.
+// ---------------------------------------------------------------------------
+const menuBarraEl = document.getElementById("menuBarra");
+let skillsDoMenu = [];
+let skillsLidasEm = 0;
+let menuItens = [];
+let menuAtivo = 0;
+let menuFiltro = null; // o filtro da última pintura: mudou, a seleção volta ao topo
+
+const menuAberto = () => !menuBarraEl.hidden;
+
+function fecharMenuBarra() {
+  menuBarraEl.hidden = true;
+  menuItens = [];
+  menuFiltro = null;
+}
+
+/// O que vem depois da barra, se o campo é um comando sendo digitado.
+function filtroDaBarra() {
+  const v = entradaEl.value;
+  if (!v.startsWith("/") || v.includes("\n")) return null;
+  // Depois do primeiro espaço que passa de um comando inteiro, já é o resto.
+  return v.slice(1);
+}
+
+async function atualizarMenuBarra() {
+  const filtro = filtroDaBarra();
+  if (filtro === null) return fecharMenuBarra();
+  // Relê a pasta a cada abertura (no máximo a cada 3 s): skill escrita no
+  // Obsidian agora mesmo já aparece.
+  if (Date.now() - skillsLidasEm > 3000) {
+    try {
+      skillsDoMenu = (await window.ev.skills()) || [];
+    } catch {
+      skillsDoMenu = [];
+    }
+    skillsLidasEm = Date.now();
+  }
+  const f = filtro.toLowerCase().trim();
+  // Já escreveu o comando inteiro e seguiu com texto: o menu sai do caminho.
+  const completo = skillsDoMenu.find((s) => f.startsWith(s.comando.toLowerCase() + " "));
+  if (completo) return fecharMenuBarra();
+  menuItens = skillsDoMenu.filter(
+    (s) => !f || s.comando.toLowerCase().includes(f) || (s.quando || "").toLowerCase().includes(f)
+  );
+  menuItens.sort((a, b) => (b.comando.toLowerCase().startsWith(f) ? 1 : 0) - (a.comando.toLowerCase().startsWith(f) ? 1 : 0));
+  if (f !== menuFiltro) menuAtivo = 0;
+  menuFiltro = f;
+  menuAtivo = Math.min(menuAtivo, Math.max(0, menuItens.length - 1));
+  pintarMenuBarra(f);
+}
+
+function pintarMenuBarra(filtro) {
+  menuBarraEl.replaceChildren();
+  const titulo = document.createElement("div");
+  titulo.className = "titulo";
+  titulo.textContent = "Skills";
+  menuBarraEl.append(titulo);
+  if (!menuItens.length) {
+    const vazio = document.createElement("div");
+    vazio.className = "vazio";
+    vazio.textContent = skillsDoMenu.length
+      ? `Nenhuma skill com "${filtro}".`
+      : "Nenhuma skill ainda.";
+    menuBarraEl.append(vazio);
+  }
+  menuItens.forEach((s, i) => {
+    const item = document.createElement("div");
+    item.className = "item" + (i === menuAtivo ? " ativo" : "");
+    item.setAttribute("role", "option");
+    item.setAttribute("aria-selected", String(i === menuAtivo));
+    const nome = document.createElement("b");
+    nome.textContent = "/" + s.comando;
+    const quando = document.createElement("span");
+    quando.textContent = s.quando || "";
+    item.append(nome, quando);
+    // mousedown, não click: o click chega depois de o campo perder o foco.
+    item.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      escolherDoMenu(i, true);
+    });
+    item.addEventListener("mousemove", () => {
+      if (menuAtivo !== i) {
+        menuAtivo = i;
+        pintarMenuBarra(filtro);
+      }
+    });
+    menuBarraEl.append(item);
+  });
+  const rodape = document.createElement("div");
+  rodape.className = "rodape";
+  rodape.textContent = "↑↓ escolher · enter rodar · tab completar · esc fechar · para criar, peça \"cria uma skill que…\"";
+  menuBarraEl.append(rodape);
+  menuBarraEl.hidden = false;
+  menuBarraEl.querySelector(".item.ativo")?.scrollIntoView({ block: "nearest" });
+}
+
+function escolherDoMenu(i, rodar) {
+  const s = menuItens[i];
+  if (!s) return;
+  entradaEl.value = `/${s.comando}${rodar ? "" : " "}`;
+  fecharMenuBarra();
+  ajustarAltura();
+  entradaEl.focus();
+  if (rodar) enviarTexto();
+}
+
 document.getElementById("btnEnviar").addEventListener("click", enviarTexto);
-entradaEl.addEventListener("input", ajustarAltura);
+entradaEl.addEventListener("input", () => {
+  ajustarAltura();
+  atualizarMenuBarra();
+});
+entradaEl.addEventListener("blur", () => setTimeout(fecharMenuBarra, 120));
 
 entradaEl.addEventListener("keydown", (e) => {
+  if (menuAberto()) {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (menuItens.length) {
+        menuAtivo = (menuAtivo + (e.key === "ArrowDown" ? 1 : -1) + menuItens.length) % menuItens.length;
+        pintarMenuBarra((filtroDaBarra() || "").toLowerCase().trim());
+      }
+      return;
+    }
+    if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
+      if (menuItens.length) {
+        e.preventDefault();
+        escolherDoMenu(menuAtivo, e.key === "Enter");
+        return;
+      }
+    }
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      fecharMenuBarra();
+      return;
+    }
+  }
   // Enter envia; ⇧enter quebra linha. Sem a exceção do shift, um campo de
   // várias linhas seria impossível de usar para um texto de verdade.
   if (e.key === "Enter" && !e.shiftKey) {
@@ -956,6 +1095,13 @@ window.addEventListener(
       return;
     }
     if (e.key === "Escape") {
+      // Com o menu "/" aberto, esc só fecha o menu: não cala a resposta dela.
+      if (menuAberto()) {
+        e.preventDefault();
+        e.stopPropagation(); // o campo não perde o foco: ele segue digitando
+        fecharMenuBarra();
+        return;
+      }
       window.ev.interrupt();
       return;
     }
@@ -981,6 +1127,9 @@ window.addEventListener(
       entradaEl.focus();
       entradaEl.value += e.key;
       e.preventDefault();
+      // O valor mudou por código, sem o evento "input": o "/" abre o menu daqui.
+      ajustarAltura();
+      atualizarMenuBarra();
     }
   },
   true

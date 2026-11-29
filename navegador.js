@@ -37,7 +37,10 @@ const path = require("node:path");
 const { temSegredo } = require("./segredos.js");
 const { apelido } = require("./memoria.js");
 
-const LIMITE_TEXTO = 12_000; // caracteres do texto da tela por leitura
+// 29/11/2026: de 12 mil para 6 mil. Num pedido ela leu 16 telas, e cada
+// leitura volta inteira em cada rodada seguinte do mesmo pedido.
+const LIMITE_TEXTO = 6_000; // caracteres do texto da tela por leitura
+const CLIQUES_ATE_A_DICA = 5; // cliques seguidos antes de apontar o aprender
 const LIMITE_ELEMENTOS = 120; // itens numerados entregues ao cérebro
 const TRECHO_NA_NOTA = 1_500; // texto da tela que vai para a nota no cofre
 const APRENDER_PADRAO = 25; // telas por exploração
@@ -412,6 +415,8 @@ class Navegador {
 
   async abrir(url) {
     if (!url) return { error: "diga o endereço (url) para abrir" };
+    // Abrir não zera a conta dos cliques: abrir-clicar-abrir-clicar também é
+    // percorrer o sistema na mão. Só o aprender zera.
     if (temSegredo(url)) return { error: "o link levava uma chave secreta dele. Chave nunca vai para a web." };
     if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(url)) url = (/^(localhost|127\.|\d+\.\d+\.\d+\.\d+)/.test(url) ? "http://" : "https://") + url;
     if (!/^https?:\/\//i.test(url)) return { error: "só abro endereços http ou https" };
@@ -450,11 +455,21 @@ class Navegador {
           "com confirmed=true depois do sim dele.",
       };
     }
+    const antes = this.aba.url();
     const ok = await this.aba.executar(clicarEm(el.n));
     if (!ok) return { error: "o item sumiu da tela (ela mudou). Leia de novo e use o número novo." };
     await this.assentar();
     const r = resumoDaTela(await this.lerTela());
     r.clicado = el.texto || el.dica || `item ${el.n}`;
+    // 29/11/2026, 16:01 a 16:04: cliques em 15, 16, 17… 30, um atrás do outro,
+    // como se fossem da mesma lista. Cada clique abriu uma tela nova.
+    if (!mesmoEndereco(antes, this.aba.url())) {
+      r.tela_nova = "a tela mudou: os números acima são DESTA tela, não da anterior. Para voltar à lista, acao voltar.";
+    }
+    this.cliques = (this.cliques || 0) + 1;
+    if (this.cliques >= CLIQUES_ATE_A_DICA) {
+      r.dica = "para conhecer o sistema inteiro e anotar as telas no cofre, use acao aprender (uma chamada percorre tudo).";
+    }
     return r;
   }
 
@@ -508,6 +523,7 @@ class Navegador {
       return { error: "diga a url do sistema (ou abra a tela antes)" };
     }
     const teto = Math.min(APRENDER_MAXIMO, Math.max(1, Number(limite) || APRENDER_PADRAO));
+    this.cliques = 0;
     const inicio = await this.esperarLogin(await this.lerTela());
     if (inicio.senha) return resumoDaTela(inicio);
     const origem = new URL(inicio.url).origin;

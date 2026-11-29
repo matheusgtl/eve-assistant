@@ -152,6 +152,8 @@ Os mesmos números entram no contexto dela a cada pergunta — por isso ela resp
 
 ## Contexto de cada conversa
 
+**Resultado de ferramenta antigo encolhe (29/11/2026).** Ele sentiu que "conversamos pouco e ela já perdeu o contexto". O log mostrou por quê: dois pedidos com 29 leituras de tela pelo navegador, de até 12 mil caracteres cada, guardadas inteiras no histórico. Só o último pedido passava dos 100 mil caracteres do teto, e a poda, que corta pelo começo, jogou fora tudo o que vocês tinham dito. Agora, a cada pergunta nova, o resultado de cada ferramenta dos pedidos ANTERIORES fica com os primeiros 1.500 caracteres (url, título, o que voltou) e uma marca de encurtado; o pedido em andamento fica inteiro. Vale para as três APIs (`encolherAntigos` no `brains.js`) e para toda ferramenta, não só o navegador: uma busca antiga também ocupava 4 mil caracteres para sempre. A leitura de tela do navegador também caiu de 12 para 6 mil caracteres.
+
 O cérebro (o modelo) só lembra do que viu desde que começou. Isso acontece em três momentos: o app abriu, ele abriu uma conversa **sem cérebro guardado**, ou **o provedor secou** e outro assumiu no meio da tarefa. Em todos, a sessão da conversa marca `inicio`, e o prompt leva **"O FIO DESTA CONVERSA"**: as últimas falas que o cérebro atual não viu, com o título da conversa e a ordem de continuar a tarefa sem perguntar de novo. O fio tem até 24 falas e 5.000 caracteres (eram 12 e 1.800 até 26/11/2026); no Groq, que conta tokens por minuto, continua com 12 e 1.500 (`fioDe` em `brains.js`), porque cada caractere a mais ali é um a menos de histórico na voz de conversa.
 
 Dois números diferentes, que o painel confundia:
@@ -379,6 +381,8 @@ O trabalho é feito por um helper nativo (`native/ev-pdf`, em Swift), porque o m
 Quando o texto vem de OCR, ela **diz isso** antes de afirmar um número em voz alta. E PDF grande não é mais recusado: acima de 8 MB o arquivo não viaja, mas o texto extraído aqui no Mac vai.
 
 ## Skills — um comando, uma sequência de ações
+
+**Menu "/" no chat (29/11/2026), como no Claude.** Digite `/` no começo do campo e aparece a lista das skills do cofre, filtrando enquanto você digita: ↑↓ escolhe, **enter** roda, **tab** completa (para escrever algo junto, como `/resumir o dia só o trabalho`), **esc** fecha sem calar a resposta dela. Quem abre o roteiro é o app (`skills.expandir`), não o modelo: a mensagem chega a ela já com os passos, e ela não gasta uma rodada decidindo chamar `usar_skill`. Comando com espaço vale pelo mais longo que casa; `/usr/local` não é comando; skill que não existe volta com a lista das que existem. Skill escrita no Obsidian aparece no menu na próxima vez que você digitar `/`.
 
 Tem coisa que você pede sempre e que é um **roteiro**, não uma pergunta. Explicar o roteiro toda vez é trabalho repetido — e ela faz diferente a cada vez.
 
@@ -664,7 +668,8 @@ Três travas que não dependem de o modelo se comportar:
 2. **Apagar é mandar para o Lixo**, pelo Finder — dá para recuperar. Ela nunca usa `rm` para apagar arquivo seu. Fora da sua pasta, ou a pasta inteira, só com o seu sim. Sobrescrever um arquivo existente guarda um `.bak` ao lado, e nem `write_file` nem `edit_file` escrevem no cofre da memória.
 3. **Mensagem para outra pessoa sempre pede confirmação**, mesmo sem nada de perigoso no texto: ela lê em voz alta para quem vai e o que vai, e só manda depois do seu sim. (No WhatsApp ela deixa pronto e o enter é seu — ver acima.)
 
-4. **Chave colada no chat não sai do Mac** (`segredos.js`, 28/11/2026). Em 27/11 a chave do Notion colada no chat foi numa busca na web, em catorze `curl`, no `eve.log` e na nota da conversa no cofre. Agora chave com prefixo conhecido (`ntn_`, `secret_`, `gsk_`, `nvapi-`, `AIza`, `sk-`, `tvly-`…) é trocada por `[chave escondida]` logo na entrada, antes da rede, dos agentes, do histórico e do log; o modelo recebe só uma nota dizendo que havia uma e que o lugar dela é Ajustes › Conexões. O log e as conversas salvas passam pela mesma régua, e `web_search`/`read_webpage` recusam chave na consulta. Id de página do Notion e hash de commit não são chave.
+4. **Senha colada no chat também não sai** (29/11/2026): "senha: …", "password=…" e "pwd: …" viram `senha: [senha escondida]` antes de tudo, e ela responde que login é na janela do navegador. Em 29/11, às 16:01, a senha do sistema do trabalho colada no chat foi para o log, para a nota da conversa e para o provedor.
+5. **Chave colada no chat não sai do Mac** (`segredos.js`, 28/11/2026). Em 27/11 a chave do Notion colada no chat foi numa busca na web, em catorze `curl`, no `eve.log` e na nota da conversa no cofre. Agora chave com prefixo conhecido (`ntn_`, `secret_`, `gsk_`, `nvapi-`, `AIza`, `sk-`, `tvly-`…) é trocada por `[chave escondida]` logo na entrada, antes da rede, dos agentes, do histórico e do log; o modelo recebe só uma nota dizendo que havia uma e que o lugar dela é Ajustes › Conexões. O log e as conversas salvas passam pela mesma régua, e `web_search`/`read_webpage` recusam chave na consulta. Id de página do Notion e hash de commit não são chave.
 
 Fora disso, ela executa o que você pedir com as suas permissões de usuário — trate-a como um terminal que entende português.
 

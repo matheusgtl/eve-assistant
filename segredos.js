@@ -29,9 +29,17 @@ const PADROES = [
 
 const MARCA = "[chave escondida]";
 
+// 29/11/2026, 16:01: "login: … senha: …" colado no chat foi para o log, para
+// a nota da conversa e para o provedor. Senha não tem prefixo, então o que
+// marca é o RÓTULO seguido de ":" ou "=" (só "a senha é obrigatória" é
+// conversa, não senha). Sai só o valor; o rótulo fica, para a frase ainda
+// fazer sentido para ela.
+const SENHA = /\b(senha|password|passwd|pwd)(\s*[:=]\s*)(?![(\[])\S{4,}/gi;
+const MARCA_SENHA = "[senha escondida]";
+
 function temSegredo(texto) {
   const t = String(texto ?? "");
-  return PADROES.some((r) => {
+  return [...PADROES, SENHA].some((r) => {
     r.lastIndex = 0;
     return r.test(t);
   });
@@ -41,12 +49,14 @@ function temSegredo(texto) {
 function redigir(texto) {
   let t = String(texto ?? "");
   for (const r of PADROES) t = t.replace(r, MARCA);
-  return t;
+  return t.replace(SENHA, (_, rotulo, sep) => `${rotulo}${sep}${MARCA_SENHA}`);
 }
 
 /// Qual serviço a chave parece ser, para dizer a ele onde colar.
 function servicoDe(texto) {
   const t = String(texto ?? "");
+  SENHA.lastIndex = 0;
+  if (SENHA.test(t)) return "senha";
   if (/\b(?:ntn_|secret_)[A-Za-z0-9]{20,}/.test(t)) return "Notion";
   if (/\bgsk_/.test(t)) return "Groq";
   if (/\bnvapi-/.test(t)) return "NVIDIA";
@@ -56,4 +66,4 @@ function servicoDe(texto) {
   return null;
 }
 
-module.exports = { temSegredo, redigir, servicoDe, MARCA };
+module.exports = { temSegredo, redigir, servicoDe, MARCA, MARCA_SENHA };

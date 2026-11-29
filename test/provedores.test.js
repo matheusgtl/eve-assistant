@@ -359,6 +359,7 @@ servidor.listen(0, async () => {
   await assert.rejects(pedido, (e) => e.cancelado === true, "Esc tem de virar erro cancelado");
 
   conferirPodaDoHistorico();
+  conferirResultadosAntigosEncolhem();
   const tetos = conferirTetoPorProvedor();
   await conferirGuardaDeRepeticao();
   await conferirBuscaReescrita();
@@ -390,6 +391,71 @@ servidor.listen(0, async () => {
   );
   servidor.close();
 });
+
+// 29/11/2026, 16:01 a 16:05 (log): "conversamos muito pouco e ela já começou a
+// perder o contexto". Dois pedidos com 29 leituras de tela pelo navegador, de
+// até 12 mil caracteres cada, guardadas INTEIRAS no histórico: só o último
+// pedido já enchia os 100 mil caracteres, e a poda jogava fora tudo o que eles
+// tinham conversado antes. Resultado de ferramenta de pedido ANTERIOR encolhe;
+// o do pedido em andamento fica inteiro (ela ainda está usando).
+function conferirResultadosAntigosEncolhem() {
+  const { podarHistorico, FORMATO_OPENAI, FORMATO_GEMINI, FORMATO_CLAUDE, TETO_HISTORICO, RESULTADO_ANTIGO } =
+    require("../brains.js");
+  const tela = JSON.stringify({ url: "https://erp.teste/x", titulo: "Tela", texto: "t".repeat(12_000), itens: [] });
+
+  const conversa = [
+    { role: "user", content: "eu trabalho na ESD e desenvolvi as telas do intraesd" },
+    { role: "assistant", content: "Entendi, vou guardar isso." },
+    { role: "user", content: "navega pelas telas" },
+  ];
+  for (let i = 0; i < 16; i++) {
+    conversa.push({ role: "assistant", content: null, tool_calls: [{ id: "n" + i, type: "function", function: { name: "navegador", arguments: "{}" } }] });
+    conversa.push({ role: "tool", tool_call_id: "n" + i, content: tela });
+  }
+  conversa.push({ role: "assistant", content: "Vi 16 telas." });
+  conversa.push({ role: "user", content: "continua navegando" });
+
+  const podado = podarHistorico(conversa, FORMATO_OPENAI, TETO_HISTORICO);
+  assert.ok(
+    podado.some((m) => /desenvolvi as telas/.test(m.content || "")),
+    "o começo da conversa sumiu: 16 leituras de tela empurraram o que ele disse para fora"
+  );
+  const ferramentas = podado.filter((m) => m.role === "tool");
+  assert.strictEqual(ferramentas.length, 16, "as chamadas antigas continuam, com a resposta");
+  for (const m of ferramentas) {
+    assert.ok(m.content.length <= RESULTADO_ANTIGO + 200, `resultado antigo com ${m.content.length} caracteres`);
+    assert.match(m.content, /erp\.teste\/x/, "o começo do resultado (url, título) fica");
+  }
+
+  // O pedido em andamento não encolhe: ela está lendo essas telas agora.
+  const agora = [
+    { role: "user", content: "navega" },
+    { role: "assistant", content: null, tool_calls: [{ id: "a", type: "function", function: { name: "navegador", arguments: "{}" } }] },
+    { role: "tool", tool_call_id: "a", content: tela },
+  ];
+  assert.strictEqual(podarHistorico(agora, FORMATO_OPENAI, TETO_HISTORICO)[2].content.length, tela.length);
+
+  // Gemini e Claude, no formato de cada um.
+  const gemini = podarHistorico([
+    { role: "user", parts: [{ text: "oi" }] },
+    { role: "model", parts: [{ functionCall: { name: "navegador", args: {} } }] },
+    { role: "user", parts: [{ functionResponse: { name: "navegador", response: JSON.parse(tela) } }] },
+    { role: "model", parts: [{ text: "vi" }] },
+    { role: "user", parts: [{ text: "e agora?" }] },
+  ], FORMATO_GEMINI, TETO_HISTORICO);
+  assert.ok(JSON.stringify(gemini[2].parts[0].functionResponse.response).length <= RESULTADO_ANTIGO + 200, "gemini encolhe");
+  assert.strictEqual(gemini[2].parts[0].functionResponse.name, "navegador", "o par chamada/resposta continua válido");
+
+  const claude = podarHistorico([
+    { role: "user", content: "oi" },
+    { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "navegador", input: {} }] },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: tela }] },
+    { role: "assistant", content: "vi" },
+    { role: "user", content: "e agora?" },
+  ], FORMATO_CLAUDE, TETO_HISTORICO);
+  assert.ok(claude[2].content[0].content.length <= RESULTADO_ANTIGO + 200, "claude encolhe");
+  assert.strictEqual(claude[2].content[0].tool_use_id, "t1");
+}
 
 // ---------------------------------------------------------------------------
 // A MESMA pergunta reescrita não é uma busca nova

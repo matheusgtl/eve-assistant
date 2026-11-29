@@ -553,7 +553,7 @@ const toolDefinitions = [
   // ---------------- navegador (29/11/2026, navegador.js) ----------------
   {
     name: "navegador",
-    description: "Navegador logado dele (sistema do trabalho). acao: abrir url, ler, clicar/digitar no alvo N, voltar, aprender (telas no cofre; texto=nome).",
+    description: "Navegador logado dele (sistema do trabalho). acao: abrir (url), ler, clicar/digitar no alvo N, voltar, aprender (telas no cofre; texto=nome).",
     input_schema: {
       type: "object",
       properties: {
@@ -1345,7 +1345,11 @@ const executors = {
     const nav = ctx.navegador;
     if (!nav) return { error: "o navegador só existe dentro do app (aqui não há janela)." };
     try {
-      switch (String(acao || "").toLowerCase()) {
+      // 29/11/2026, 16:01: acao="abrir url" (a descrição diz "abrir url").
+      // Vale a primeira palavra, e os sinônimos que ela usa para as mesmas coisas.
+      const palavra = String(acao || "").trim().toLowerCase().split(/[\s_:/-]+/)[0];
+      const SINONIMOS = { navegar: "abrir", ir: "abrir", acessar: "abrir", entrar: "abrir", explorar: "aprender", percorrer: "aprender", mapear: "aprender", anotar: "aprender", preencher: "digitar", escrever: "digitar" };
+      switch (SINONIMOS[palavra] || palavra) {
         case "abrir":
           return await nav.abrir(url);
         case "ler":

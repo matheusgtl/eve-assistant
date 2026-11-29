@@ -233,6 +233,43 @@ class Skills {
     };
   }
 
+  /// O que o menu "/" do chat mostra: comando e quando de cada skill.
+  async menu() {
+    return (await this.indice()).map(({ comando, quando, nome }) => ({ comando, quando, nome }));
+  }
+
+  /// "/comando o resto" digitado no chat (29/11/2026, o menu "/", como no
+  /// Claude). Devolve { comando, passos, resto }, { erro, disponiveis } para
+  /// um comando que não existe, ou null quando o texto não é um comando.
+  ///
+  /// Comando pode ter espaço ("salvar conversa"), então vale o MAIS LONGO que
+  /// casa com o começo do texto. Caminho de arquivo ("/usr/local") não é
+  /// comando: barra seguida de outra barra no primeiro termo fica de fora.
+  async expandir(texto) {
+    const t = String(texto || "").trim();
+    const m = t.match(/^\/([^\s/][^\s]*)/);
+    if (!m || /\//.test(m[1])) return null;
+    const corpo = t.slice(1);
+    const baixo = corpo.toLowerCase();
+    const itens = await this.indice();
+    let alvo = null;
+    let usado = "";
+    for (const i of itens) {
+      for (const nome of [i.comando, i.nome]) {
+        const n = nome.toLowerCase();
+        if ((baixo === n || baixo.startsWith(n + " ")) && n.length > usado.length) {
+          alvo = i;
+          usado = n;
+        }
+      }
+    }
+    if (!alvo) {
+      return { erro: `não tenho a skill "/${m[1]}"`, disponiveis: itens.map((i) => i.comando) };
+    }
+    const lida = await this.usar(alvo.comando);
+    return { comando: alvo.comando, passos: lida.passos, resto: corpo.slice(usado.length).trim() };
+  }
+
   /// Cria ou reescreve uma skill. Guarda .bak ao sobrescrever, pela mesma razão
   /// da memória: ela pode reescrever por cima de algo que ele escreveu à mão.
   async criar({ nome, comando, quando, passos }) {

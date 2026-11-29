@@ -208,20 +208,46 @@ function abaFalsa() {
   aba.logado = true;
   configurar({ navegador: nav });
 
+  // 29/11/2026, 16:01: acao="abrir url" deu erro e custou uma rodada.
+  assert.strictEqual((await chamar({ acao: "abrir url", url: O + "/" })).url, O + "/", "\"abrir url\" é abrir");
+  assert.ok((await chamar({ acao: "Explorar", texto: "ERP Teste" })).ok, "explorar é aprender");
+
+  // 16:01 a 16:04: ela clicou nos itens 10, 11, 13… e depois 15, 16… 30, um
+  // atrás do outro, como se fossem da mesma lista — mas cada clique abre uma
+  // tela nova. O clique avisa que os números mudaram e, depois de vários
+  // seguidos, aponta o aprender (que percorre e anota).
+  await chamar({ acao: "abrir", url: O + "/" });
+  const mudou = await chamar({ acao: "clicar", alvo: 1 });
+  assert.match(mudou.tela_nova || "", /números/, "o clique que troca de tela avisa que os números mudaram");
+  let ultimo;
+  for (let i = 0; i < 5; i++) {
+    await chamar({ acao: "abrir", url: O + "/clientes" });
+    ultimo = await chamar({ acao: "clicar", alvo: 7 });
+  }
+  assert.match(ultimo.dica || "", /aprender/, "clicar em sequência aponta o aprender");
+
+  // A leitura de tela ficou menor: 16 dela num pedido são 16 vezes isto.
+  TELAS["/ajuda"].texto = "a".repeat(20_000);
+  const longa = await chamar({ acao: "abrir", url: O + "/ajuda" });
+  assert.ok(longa.texto.length <= 6_000, `a tela veio com ${longa.texto.length} caracteres`);
+  delete TELAS["/ajuda"].texto;
+
   // Voltar.
   await chamar({ acao: "abrir", url: O + "/" });
   await chamar({ acao: "clicar", alvo: 2 });
   assert.strictEqual((await chamar({ acao: "voltar" })).url, O + "/");
 
   // -------------------------------------------- 3. aprender
+  const cargasAntes = aba.carregados.length;
   const r = await chamar({ acao: "aprender", url: O + "/", texto: "ERP Teste" });
+  const cargasDoAprender = aba.carregados.slice(cargasAntes);
   assert.ok(r.ok, JSON.stringify(r));
   assert.strictEqual(r.mapa, `${PASTA_SISTEMAS}/erp-teste`);
   const pasta = path.join(cofre, PASTA_SISTEMAS, "erp-teste");
   const notas = fs.readdirSync(pasta).filter((f) => f.endsWith(".md")).sort();
   assert.deepStrictEqual(notas, ["ajuda.md", "clientes-id.md", "clientes.md", "inicio.md", "pedidos-novo.md", "pedidos.md"]);
   assert.ok(!aba.carregados.some((u) => /logout|\.pdf|google|excluir/.test(u)), `a exploração foi onde não devia: ${aba.carregados.join(", ")}`);
-  assert.strictEqual(aba.carregados.filter((u) => /\/clientes\/\d/.test(u)).length, 1, "um registro basta para aprender a ficha");
+  assert.strictEqual(cargasDoAprender.filter((u) => /\/clientes\/\d/.test(u)).length, 1, "um registro basta para aprender a ficha");
   assert.ok(!aba.cliques.includes("Processar") && !aba.cliques.includes("Salvar"), "aprender nunca clica em botão");
 
   const notaClientes = fs.readFileSync(path.join(pasta, "clientes.md"), "utf8");

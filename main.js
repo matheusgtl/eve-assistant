@@ -1291,9 +1291,14 @@ async function ask(userText, canal = "texto") {
     const servico = servicoDe(userText);
     userText = redigir(userText);
     notaDeSegredo =
-      `\n\n(Nota interna, não é dele: ele colou uma chave${servico ? ` do ${servico}` : ""} aqui e o app a escondeu. ` +
-      "Não peça a chave no chat nem tente usá-la: diga para colar em Ajustes › Conexões.)";
-    log("segredos: chave colada no chat foi escondida antes de seguir");
+      servico === "senha"
+        ? // 29/11/2026, 16:01: a senha do sistema do trabalho colada no chat.
+          "\n\n(Nota interna, não é dele: ele colou uma senha aqui e o app a escondeu. Senha é dele: não peça, " +
+          "não repita e não tente digitar. Login de sistema ele faz na janela do navegador, que espera ele entrar. " +
+          "Diga em uma frase que a senha não fica no chat e que ele entre direto na janela.)"
+        : `\n\n(Nota interna, não é dele: ele colou uma chave${servico ? ` do ${servico}` : ""} aqui e o app a escondeu. ` +
+          "Não peça a chave no chat nem tente usá-la: diga para colar em Ajustes › Conexões.)";
+    log(`segredos: ${servico === "senha" ? "senha" : "chave"} colada no chat foi escondida antes de seguir`);
   }
   // A rede sabe que vocês conversaram; se era resposta a uma iniciativa, aprende.
   try {
@@ -1306,7 +1311,30 @@ async function ask(userText, canal = "texto") {
   // já sabe resolver em código, sem chamar os agentes. Bloqueado quando ela
   // está esperando um sim/não ou há arquivo anexado — isso é do agente.
   let textoParaAgente = userText;
-  if (pensamento) {
+  // O MENU "/" (29/11/2026, como no Claude): "/comando o resto" chega com o
+  // roteiro da skill já aberto, e vai direto para os agentes — skill é ação, e
+  // o pensamento local só lê.
+  let viaSkill = null;
+  if (skills && userText.startsWith("/")) {
+    try {
+      viaSkill = await skills.expandir(userText);
+    } catch (err) {
+      log("skills: não consegui abrir pelo /:", err.message);
+    }
+    if (viaSkill?.passos) {
+      textoParaAgente =
+        `(Nota interna: ele escolheu a skill "${viaSkill.comando}" pelo menu /. Siga este roteiro agora, na ordem, ` +
+        "com as suas ferramentas; não leia os passos em voz alta, faça e conte o resultado.)\n\n" +
+        viaSkill.passos +
+        (viaSkill.resto ? `\n\nO que ele escreveu junto: ${viaSkill.resto}` : "");
+      log(`skills: /${viaSkill.comando} pelo menu${viaSkill.resto ? ` (com "${viaSkill.resto.slice(0, 60)}")` : ""}`);
+    } else if (viaSkill?.erro) {
+      textoParaAgente =
+        `${userText}\n\n(Nota interna: ele usou o menu /, mas ${viaSkill.erro}. As que existem: ` +
+        `${viaSkill.disponiveis.join(", ") || "nenhuma"}. Diga isso em uma frase; se ele quiser, ofereça criar.)`;
+    }
+  }
+  if (pensamento && !viaSkill) {
     const decisao = pensamento.avaliar(userText, { bloqueado: !!sessoes.aberta.escolhas || !!anexoPendente });
     if (decisao.acao === "local") {
       const resposta = await pensamento.responder(decisao, userText, contextoDoPensamento());
@@ -2559,6 +2587,15 @@ app.on("before-quit", () => {
 ipcMain.handle("ev:mic", (_e, acao) => mic(acao));
 // As conversas da barra lateral.
 ipcMain.handle("ev:chats", () => listarChats());
+// O menu "/" do chat: as skills do cofre, relidas a cada abertura do menu.
+ipcMain.handle("ev:skills", async () => {
+  try {
+    return skills ? await skills.menu() : [];
+  } catch (err) {
+    log("skills: não consegui listar para o menu:", err.message);
+    return [];
+  }
+});
 ipcMain.handle("ev:chat-new", () => {
   if (!chats) return { ok: false };
   aposTrocarDeConversa(chats.nova(), "nova");

@@ -696,8 +696,10 @@ const tetoDe = (provedor, comFerramentas = true) =>
 /// as respostas dela — e é por isso que o corte é por grupo e não por mensagem:
 /// os dois pedaços só valem juntos. O último grupo fica sempre, mesmo estourando
 /// o teto, porque é a pergunta que ela está respondendo agora.
-function podarHistorico(mensagens, { continua, inicioValido }, teto = TETO_HISTORICO) {
+function podarHistorico(mensagens, formato, teto = TETO_HISTORICO) {
+  const { continua, inicioValido } = formato;
   if (!mensagens.length) return mensagens;
+  mensagens = encolherAntigos(mensagens, formato);
 
   const grupos = [];
   for (const m of mensagens) {
@@ -723,18 +725,68 @@ function podarHistorico(mensagens, { continua, inicioValido }, teto = TETO_HISTO
   return escolhidos.flat();
 }
 
+/// Resultado de ferramenta de um pedido ANTERIOR encolhe para isto.
+///
+/// 29/11/2026, 16:01 a 16:05: dois pedidos com 29 leituras de tela pelo
+/// navegador (até 12 mil caracteres cada) entraram inteiros no histórico. Só o
+/// último pedido já passava dos 100 mil caracteres, e a poda, que corta pelo
+/// começo, jogou fora tudo o que eles tinham conversado. Ele sentiu como "a
+/// gente conversou pouco e ela já perdeu o contexto".
+///
+/// Depois que ela respondeu, o resultado inteiro já virou a resposta dela; o
+/// que vale guardar é o começo (url, título, o que voltou) e o fato de que a
+/// chamada aconteceu. O pedido em andamento fica inteiro: ela ainda está lendo.
+const RESULTADO_ANTIGO = 1_500; // caracteres
+const MARCA_ENCOLHIDO = " …[resultado de um pedido anterior, encurtado; chame a ferramenta de novo se precisar dele inteiro]";
+const encurtar = (texto) =>
+  typeof texto === "string" && texto.length > RESULTADO_ANTIGO && !texto.endsWith(MARCA_ENCOLHIDO)
+    ? texto.slice(0, RESULTADO_ANTIGO) + MARCA_ENCOLHIDO
+    : texto;
+
+/// Encolhe os resultados de ferramenta de tudo que vem antes da última fala
+/// dele. Devolve mensagens novas; as que não mudam são as mesmas.
+function encolherAntigos(mensagens, { continua, inicioValido, encolher }) {
+  if (!encolher) return mensagens;
+  let ultimaFala = -1;
+  for (let i = mensagens.length - 1; i >= 0; i--) {
+    if (inicioValido(mensagens[i]) && !continua(mensagens[i])) {
+      ultimaFala = i;
+      break;
+    }
+  }
+  if (ultimaFala <= 0) return mensagens;
+  return mensagens.map((m, i) => (i < ultimaFala && continua(m) ? encolher(m) : m));
+}
+
 const FORMATO_OPENAI = {
   continua: (m) => m.role === "tool",
   inicioValido: (m) => m.role === "user",
+  encolher: (m) => {
+    const c = encurtar(m.content);
+    return c === m.content ? m : { ...m, content: c };
+  },
 };
 const FORMATO_GEMINI = {
   continua: (m) => (m.parts || []).some((p) => p.functionResponse),
   inicioValido: (m) => m.role === "user",
+  encolher: (m) => ({
+    ...m,
+    parts: m.parts.map((p) => {
+      if (!p.functionResponse) return p;
+      const bruto = JSON.stringify(p.functionResponse.response ?? {});
+      if (bruto.length <= RESULTADO_ANTIGO || p.functionResponse.response?.encurtado) return p;
+      return { functionResponse: { ...p.functionResponse, response: { encurtado: true, resumo: encurtar(bruto) } } };
+    }),
+  }),
 };
 const FORMATO_CLAUDE = {
   continua: (m) =>
     m.role === "user" && Array.isArray(m.content) && m.content.some((c) => c.type === "tool_result"),
   inicioValido: (m) => m.role === "user",
+  encolher: (m) => ({
+    ...m,
+    content: m.content.map((c) => (c.type === "tool_result" && typeof c.content === "string" ? { ...c, content: encurtar(c.content) } : c)),
+  }),
 };
 
 /// Descobre o provedor pelo prefixo da chave.
@@ -2820,6 +2872,7 @@ module.exports = {
   FORMATO_GEMINI,
   FORMATO_CLAUDE,
   TETO_HISTORICO,
+  RESULTADO_ANTIGO,
   TETO_POR_PROVEDOR,
   FIO_CARACTERES,
   FIO_ITENS,

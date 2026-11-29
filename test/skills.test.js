@@ -171,6 +171,33 @@ const pasta = path.join(cofre, "Skills");
   );
 
   fs.rmSync(cofre, { recursive: true, force: true });
+  // ------------------------------------------ "/" no chat (29/11/2026)
+  // Como no Claude: ele digita "/", escolhe a skill e ela já vem com o roteiro,
+  // sem depender de o modelo decidir chamar usar_skill.
+  await sk.criar({
+    nome: "abrir sistema",
+    comando: "abrir sistema",
+    quando: "ele pedir para abrir o sistema do trabalho",
+    passos: "1. Chame navegador com acao abrir.\n2. Diga o que tem na tela.",
+  });
+  await sk.criar({ nome: "abrir", comando: "abrir", quando: "teste de prefixo", passos: "1. Só abrir." });
+  const lista = await sk.menu();
+  assert.ok(lista.some((i) => i.comando === "abrir sistema" && i.quando), `o menu lista comando e quando: ${JSON.stringify(lista)}`);
+  assert.ok(!lista.some((i) => /como criar/i.test(i.comando)), "o arquivo de instruções não aparece no menu");
+
+  const ex = await sk.expandir("/abrir sistema do financeiro");
+  assert.strictEqual(ex.comando, "abrir sistema", "comando com espaço: vale o mais longo que casa");
+  assert.strictEqual(ex.resto, "do financeiro");
+  assert.match(ex.passos, /navegador/, "o roteiro vem junto");
+  assert.strictEqual((await sk.expandir("/abrir agora")).comando, "abrir", "e o mais curto quando é só ele");
+  assert.strictEqual((await sk.expandir("/Abrir Sistema")).comando, "abrir sistema", "maiúscula não importa");
+  assert.strictEqual((await sk.expandir("/abrir-sistema")).comando, "abrir sistema", "o nome do arquivo também vale");
+  const inexistente = await sk.expandir("/fazer café");
+  assert.ok(inexistente.erro && inexistente.disponiveis.includes("abrir sistema"), "skill que não existe diz quais existem");
+  assert.strictEqual(await sk.expandir("abrir sistema"), null, "sem barra não é comando");
+  assert.strictEqual(await sk.expandir("/ olá"), null, "barra solta seguida de espaço não é comando");
+  assert.strictEqual(await sk.expandir("/usr/local/bin está cheio?"), null, "caminho de arquivo não é comando");
+
   console.log("✓ skills: um comando, um roteiro — e o roteiro só é lido quando serve");
   console.log("   no prompt     → só a linha (comando — quando), nunca os passos");
   console.log("   nome torto    → 5 jeitos de pedir, 5 acertos");

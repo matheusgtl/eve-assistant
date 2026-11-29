@@ -29,6 +29,23 @@ const falsa = "ntn_" + "0".repeat(12) + "AbCdEfGhIjKlMnOpQrStUv" + "12345";
     "minha task-list está aqui",
   ]) assert.ok(!temSegredo(t), `não devia pegar: ${t}`);
 
+  // 29/11/2026, 16:01: ele colou o login do sistema do trabalho no chat
+  // ("login: … senha: …") e a senha foi para o log, para a nota da conversa
+  // e para o provedor. Senha com rótulo agora sai como as chaves. (Senha
+  // inventada aqui; a de verdade nunca entra em teste.)
+  const comSenha = "login: fulano.teste senha: Xy9-exemplo.";
+  assert.ok(temSegredo(comSenha), "senha com rótulo é segredo");
+  assert.strictEqual(redigir(comSenha), "login: fulano.teste senha: [senha escondida]");
+  assert.strictEqual(servicoDe(comSenha), "senha");
+  for (const t of ["password=abcd1234", "Senha = minhaSenha!", "pwd: 12345678"]) {
+    assert.ok(temSegredo(t), `devia pegar: ${t}`);
+    assert.ok(!/abcd1234|minhaSenha|12345678/.test(redigir(t)), redigir(t));
+  }
+  for (const t of ["esqueci a senha do banco", "a senha é obrigatória", "campo senha: (vazio)"]) {
+    assert.ok(!temSegredo(t), `não devia pegar: ${t}`);
+  }
+  assert.ok(!registro.linha([JSON.stringify(comSenha)]).includes("Xy9-exemplo"), "o log não escreve a senha");
+
   // O log nunca escreve a chave.
   const l = registro.linha(["── #5 escreveu:", JSON.stringify(`${falsa} pode testar`)]);
   assert.ok(!l.includes(falsa) && l.includes(MARCA), l);

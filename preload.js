@@ -14,6 +14,8 @@ contextBridge.exposeInMainWorld("ev", {
   newChat: () => ipcRenderer.invoke("ev:chat-new"),
   openChat: (id) => ipcRenderer.invoke("ev:chat-open", id),
   renameChat: (id, titulo) => ipcRenderer.invoke("ev:chat-rename", { id, titulo }),
+  // --- menu "/" do chat: as skills do cofre ---
+  skills: () => ipcRenderer.invoke("ev:skills"),
   saveKey: (chave) => ipcRenderer.invoke("ev:save-key", chave),
   saveReserves: (chaves) => ipcRenderer.invoke("ev:save-reserves", chaves),
   saveSearch: (chaves) => ipcRenderer.invoke("ev:save-search", chaves),
