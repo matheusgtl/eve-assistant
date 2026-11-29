@@ -34,8 +34,21 @@ const MARCA_ANOTACOES = "## Anotações";
 const TETO_PAGINAS = 500;
 const PAUSA_MS = 350; // o Notion aceita ~3 pedidos por segundo
 
-const curto = (id) => String(id || "").replace(/-/g, "").slice(0, 8);
-const notaDa = (item) => `${PAGINAS}/${apelido(item.titulo).slice(0, 50)}-${curto(item.id)}`;
+// 29/11/2026, 17:55: 165 páginas copiadas e 161 arquivos. O nome usava o
+// COMEÇO do id, e o começo é igual entre páginas criadas juntas (13 dele
+// começam com 27fea19b): dois "📁" viravam o mesmo arquivo. O FIM é que muda.
+const ESQUEMA = 2;
+const curto = (id) => String(id || "").replace(/-/g, "").slice(-8);
+const semHifen = (id) => String(id || "").replace(/-/g, "");
+
+/// O nome da nota: a base na frente ("diario-01-04-…" diz o que "01/04"
+/// sozinho não diz) e o fim do id para nunca colidir.
+function notaDa(item, tituloDaBase) {
+  let titulo = apelido(item.titulo);
+  if (titulo === "nota" || titulo === "sem-titulo") titulo = item.tipo === "base" ? "base" : "pagina";
+  const base = tituloDaBase ? apelido(tituloDaBase).slice(0, 25) + "-" : "";
+  return `${PAGINAS}/${(base + titulo).slice(0, 55)}-${curto(item.id)}`;
+}
 
 /// A seção "Anotações" de uma nota que já existe, ou uma vazia.
 function anotacoesDe(texto) {
@@ -58,7 +71,14 @@ async function copiaAtual(raiz) {
     try {
       const texto = await fsp.readFile(path.join(pasta, f), "utf8");
       const { dados } = lerFrontmatter(texto);
-      if (dados.notion_id) atual.set(dados.notion_id, { nota: `${PAGINAS}/${f.replace(/\.md$/, "")}`, editado: dados.notion_editado || "", texto });
+      if (dados.notion_id) {
+        atual.set(dados.notion_id, {
+          nota: `${PAGINAS}/${f.replace(/\.md$/, "")}`,
+          editado: dados.notion_editado || "",
+          esquema: Number(dados.notion_esquema) || 1,
+          texto,
+        });
+      }
     } catch {}
   }
   return atual;
@@ -72,13 +92,15 @@ async function copiarNotion({ notion, memoria, onDebug = () => {}, onProgresso =
   const itens = await notion.todas(teto);
   const atual = await copiaAtual(memoria.pasta);
   const resumo = { total: itens.length, copiadas: 0, iguais: 0, vazias: 0, falhas: [], mapa: MAPA };
+  const basePorId = new Map(itens.filter((i) => i.tipo === "base").map((i) => [semHifen(i.id), i.titulo]));
+  const tituloDaBase = (item) => (item.base ? basePorId.get(semHifen(item.base)) : undefined);
   const noMapa = [];
   const hoje = new Date().toISOString().slice(0, 10);
 
   for (const [i, item] of itens.entries()) {
     const antes = atual.get(item.id);
-    // Mesma data de edição: a nota do cofre já é esta página.
-    if (antes && antes.editado === item.editado) {
+    // Mesma data de edição e o nome no formato atual: a nota já é esta página.
+    if (antes && antes.editado === item.editado && antes.esquema === ESQUEMA) {
       resumo.iguais++;
       noMapa.push({ ...item, nota: antes.nota });
       continue;
@@ -92,20 +114,23 @@ async function copiarNotion({ notion, memoria, onDebug = () => {}, onProgresso =
         continue;
       }
       // A nota mantém o nome que já tinha, mesmo se o título mudou no
-      // Notion: os links [[...]] para ela continuam valendo.
-      const nota = antes?.nota || notaDa(item);
+      // Notion: os links [[...]] para ela continuam valendo. Exceto a do nome
+      // antigo (esquema 1), que podia estar dividindo o arquivo com outra.
+      const nota = antes?.esquema === ESQUEMA ? antes.nota : notaDa(item, tituloDaBase(item));
+      const base = tituloDaBase(item);
       const corpo = [
         "---",
-        `quando: ele perguntar sobre "${item.titulo.replace(/"/g, "'")}" (do Notion dele)`,
+        `quando: ele perguntar sobre "${item.titulo.replace(/"/g, "'")}"${base ? ` (${base})` : ""} (do Notion dele)`,
         `notion_id: ${item.id}`,
         `notion_editado: ${item.editado}`,
+        `notion_esquema: ${ESQUEMA}`,
         `atualizado: ${hoje}`,
         `tags: [notion${item.tipo === "base" ? ", base" : ""}]`,
         "---",
         "",
         `# ${item.titulo}`,
         "",
-        `*Copiada do Notion dele (${item.tipo}, editada em ${item.editado.slice(0, 10)}). Só leitura: mudar aqui não muda lá.*`,
+        `*Copiada do Notion dele (${item.tipo}${base ? ` da base ${base}` : ""}, editada em ${item.editado.slice(0, 10)}). Só leitura: mudar aqui não muda lá.*`,
         "",
         // Senha ou chave que ele tenha escrito no Notion não entra no cofre
         // (e por isso nunca chega ao provedor pelo prompt).
@@ -115,6 +140,8 @@ async function copiarNotion({ notion, memoria, onDebug = () => {}, onProgresso =
         anotacoesDe(antes?.texto),
       ].join("\n");
       await memoria.gravarGerada(nota + ".md", corpo);
+      // A nota do nome antigo sai do caminho, como .bak (memória não apaga).
+      if (antes && antes.nota !== nota) await aposentar(memoria.pasta, antes.nota);
       resumo.copiadas++;
       noMapa.push({ ...item, nota });
       onProgresso({ feitas: i + 1, total: itens.length });
@@ -161,6 +188,14 @@ async function gravarMapa(memoria, itens, hoje) {
   await memoria.gravarGerada(MAPA + ".md", texto);
 }
 
+/// Nota com o nome antigo: vira .bak ao lado (o Obsidian não a lista, nada se perde).
+async function aposentar(raiz, nota) {
+  const arquivo = path.join(raiz, nota + ".md");
+  try {
+    await fsp.rename(arquivo, arquivo + ".bak");
+  } catch {}
+}
+
 /// Quando foi a última cópia (para a cópia automática de cada abertura).
 function ultimaCopia(arquivo) {
   try {
@@ -170,4 +205,4 @@ function ultimaCopia(arquivo) {
   }
 }
 
-module.exports = { copiarNotion, ultimaCopia, notaDa, PASTA, PAGINAS, MAPA, MARCA_ANOTACOES };
+module.exports = { copiarNotion, ultimaCopia, notaDa, ESQUEMA, PASTA, PAGINAS, MAPA, MARCA_ANOTACOES };

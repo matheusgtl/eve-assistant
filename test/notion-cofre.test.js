@@ -17,11 +17,17 @@ const path = require("node:path");
 const CHAVE = "ntn_teste_falsa_do_cofre";
 const cofre = fs.mkdtempSync(path.join(os.tmpdir(), "ev-notion-cofre-"));
 const txt = (t) => [{ plain_text: t }];
-const id = (n) => `${String(n).padStart(8, "0")}-1111-2222-3333-444455556666`;
+// Como os ids de verdade: o COMEÇO é igual para páginas criadas juntas (29/11:
+// 13 páginas dele começam com 27fea19b), o fim é que muda.
+const id = (n) => `27fea19b-9a64-80fd-8fac-${String(n).padStart(12, "0")}`;
+const BASE_DIARIO = "254ea19b-9a64-8070-93bb-f9807d87121e";
 
 // 120 páginas: o /search devolve 100 de cada vez, a cópia tem de seguir o cursor.
 const editado = new Map();
-const PAGINAS = Array.from({ length: 120 }, (_, i) => ({ n: i, titulo: i === 0 ? "Meus dias de novembro" : i === 1 ? "Ficha do carro" : i === 2 ? "Rascunho vazio" : `Página ${i}` }));
+// 3 e 4: o mesmo título (no Notion dele, vários "📁" e "(sem título)"); 5 e 6:
+// entradas da base Diário, com a data como título.
+const titulos = { 0: "Meus dias de novembro", 1: "Ficha do carro", 2: "Rascunho vazio", 3: "📁", 4: "📁", 5: "01/04", 6: "10/04" };
+const PAGINAS = Array.from({ length: 120 }, (_, i) => ({ n: i, titulo: titulos[i] || `Página ${i}`, base: i === 5 || i === 6 ? BASE_DIARIO : undefined }));
 for (const p of PAGINAS) editado.set(id(p.n), "2026-11-20T10:00:00.000Z");
 const leituras = [];
 
@@ -42,12 +48,20 @@ const servidor = http.createServer((req, res) => {
       return json(200, {
         has_more: de + 100 < PAGINAS.length,
         next_cursor: de + 100 < PAGINAS.length ? String(de + 100) : null,
-        results: fatia.map((p) => ({
-          object: "page", id: id(p.n), url: `https://www.notion.so/${p.n}`, last_edited_time: editado.get(id(p.n)),
-          properties: { Nome: { type: "title", title: txt(p.titulo) } },
-        })),
+        results: [
+          ...fatia.map((p) => ({
+            object: "page", id: id(p.n), url: `https://www.notion.so/${p.n}`, last_edited_time: editado.get(id(p.n)),
+            parent: p.base ? { type: "database_id", database_id: p.base } : { type: "workspace" },
+            properties: { Nome: { type: "title", title: txt(p.titulo) } },
+          })),
+          // A base também aparece na busca, com o título dela.
+          ...(de === 0 ? [{ object: "database", id: BASE_DIARIO, url: "https://www.notion.so/diario", last_edited_time: "2026-11-20T10:00:00.000Z", title: txt("Diário") }] : []),
+        ],
       });
     }
+    if (u === `/v1/pages/${BASE_DIARIO}`) return json(400, { code: "validation_error", message: "is a database" });
+    if (u === `/v1/databases/${BASE_DIARIO}`) return json(200, { id: BASE_DIARIO, title: txt("Diário"), url: "https://www.notion.so/diario" });
+    if (u === `/v1/databases/${BASE_DIARIO}/query`) return json(200, { has_more: false, results: [] });
     const pg = u.match(/^\/v1\/pages\/([\w-]+)$/);
     if (pg) {
       leituras.push(pg[1]);
@@ -81,16 +95,30 @@ servidor.listen(0, async () => {
     await memoria.preparar();
     const notion = new Notion(CHAVE);
 
+    // ------------------------------------------------ 0. a cópia de antes (nome antigo)
+    // A primeira cópia (29/11, 17:55) gravou com o começo do id no nome. A nota
+    // dela, com uma anotação dele, tem de virar a nova sem perder a anotação.
+    const velha = path.join(cofre, "notion", "paginas", "meus-dias-de-novembro-27fea19b.md");
+    fs.mkdirSync(path.dirname(velha), { recursive: true });
+    fs.writeFileSync(velha, `---\nquando: x\nnotion_id: ${id(0)}\nnotion_editado: 2026-11-20T10:00:00.000Z\n---\n\n# Meus dias\n\n${MARCA_ANOTACOES}\n\nNovembro foi corrido.\n`);
+
     // ------------------------------------------------ 1. copia tudo
     const r = await copiarNotion({ notion, memoria, pausa: 0 });
-    assert.strictEqual(r.total, 120, "seguiu o cursor: as 120, não só as 100 primeiras");
-    assert.strictEqual(r.copiadas, 119, "a página vazia não vira nota");
-    assert.strictEqual(r.vazias, 1);
+    assert.ok(!fs.existsSync(velha) && fs.existsSync(velha + ".bak"), "a nota do nome antigo vira .bak");
+    assert.strictEqual(r.total, 121, "seguiu o cursor: as 120 páginas e a base, não só as 100 primeiras");
+    assert.strictEqual(r.copiadas, 119, "a página vazia e a base sem linhas não viram nota");
+    assert.strictEqual(r.vazias, 2);
     assert.deepStrictEqual(r.falhas, []);
     const pasta = path.join(cofre, PASTA_PAGINAS);
-    assert.strictEqual(fs.readdirSync(pasta).filter((f) => f.endsWith(".md")).length, 119);
+    // 29/11, 17:55: 165 copiadas e 161 arquivos. O nome usava o COMEÇO do id,
+    // que é igual entre páginas criadas juntas: dois "📁" viravam um arquivo só.
+    assert.strictEqual(fs.readdirSync(pasta).filter((f) => f.endsWith(".md")).length, 119, "uma nota por página, sem uma apagar a outra");
+    const nomes = fs.readdirSync(pasta);
+    assert.ok(nomes.some((f) => /^diario-01-04-/.test(f)), `entrada de base leva o nome da base: ${nomes.filter((f) => /01-04/.test(f))}`);
+    assert.match(fs.readFileSync(path.join(pasta, nomes.find((f) => /^diario-01-04-/.test(f))), "utf8"), /^quando: .*"01\/04" \(Diário\)/m);
 
-    const dias = fs.readdirSync(pasta).find((f) => f.startsWith("meus-dias-de-novembro-"));
+    const dias = fs.readdirSync(pasta).find((f) => f.startsWith("meus-dias-de-novembro-") && f.endsWith(".md"));
+    assert.match(fs.readFileSync(path.join(pasta, dias), "utf8"), /Novembro foi corrido/, "a anotação dele veio para a nota nova");
     const nota = fs.readFileSync(path.join(pasta, dias), "utf8");
     assert.match(nota, /^quando: ele perguntar sobre "Meus dias de novembro" \(do Notion dele\)/m);
     assert.match(nota, /Midnight Racers/);

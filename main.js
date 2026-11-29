@@ -2104,7 +2104,7 @@ function copiarNotionParaOCofre(motivo) {
   copiaNotion = notionCofre
     .copiarNotion({ notion: new Notion(chave), memoria, onDebug: (m) => log(m) })
     .then(async (r) => {
-      fs.writeFileSync(notionCopiaPath(), JSON.stringify({ ultima: Date.now(), resumo: r }));
+      fs.writeFileSync(notionCopiaPath(), JSON.stringify({ ultima: Date.now(), esquema: notionCofre.ESQUEMA, resumo: r }));
       await atualizarIndiceMemoria();
       if (pediu || r.copiadas) {
         send("ev:notice", {
@@ -2129,6 +2129,12 @@ function copiarNotionParaOCofre(motivo) {
 
 function copiarNotionSeVelho() {
   if (!loadConfig().notionKey) return;
+  // Nome das notas mudou (29/11, a colisão): a cópia refaz já, sem esperar 12 h.
+  let esquema = 0;
+  try {
+    esquema = JSON.parse(fs.readFileSync(notionCopiaPath(), "utf8")).esquema || 1;
+  } catch {}
+  if (esquema && esquema !== notionCofre.ESQUEMA) return copiarNotionParaOCofre("o nome das notas mudou");
   if (Date.now() - notionCofre.ultimaCopia(notionCopiaPath()) < NOTION_COPIA_INTERVALO) return;
   copiarNotionParaOCofre("abertura, última cópia com mais de 12 h");
 }

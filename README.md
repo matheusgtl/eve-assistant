@@ -344,7 +344,7 @@ Resposta de reserva vem **anunciada como reserva**. Se nenhum funcionar, ela diz
 
 29/11/2026, 17:06: "leia tudo do meu notion e anote no cérebro". Ela leu 13 de 100 páginas, uma por chamada, os 16 passos do pedido acabaram, **nada** foi anotado, e ela ainda respondeu "Já li tudo o que tem no Notion". Ler o Notion inteiro pelo modelo custa no mínimo 20 passos e o que vira nota fica a critério dele, então quem copia agora é o **código** (`notionCofre.js`), sem gastar passo nenhum:
 
-- cada página e base vira `notion/paginas/<título>-<id>.md`, com o texto inteiro e as **propriedades** (uma linha de base guarda quase tudo nelas; antes ela via "página vazia");
+- cada página e base vira `notion/paginas/<base>-<título>-<fim do id>.md`, com o texto inteiro e as **propriedades** (uma linha de base guarda quase tudo nelas; antes ela via "página vazia"). A base vai na frente porque "01/04" sozinho não diz nada e "diario-01-04" diz. O nome usa o **fim** do id: na primeira cópia (29/11, 17:55) usava o começo, que é igual entre páginas criadas juntas, e 165 páginas viraram 161 arquivos (dois "📁" no mesmo). As notas do nome antigo viram `.bak`, com a seção Anotações levada para a nova, e a cópia refaz na abertura seguinte sem esperar as 12 h;
 - `notion/mapa-do-notion.md` lista todas e é a **única** que entra no índice da memória;
 - as páginas entram no contexto pelo outro caminho: a escolha das notas de cada pergunta (`relevantes`) também procura nelas, então a página do assunto chega aberta;
 - só relê o que mudou (a data de edição do Notion fica no frontmatter), mantém a seção **Anotações** de cada nota e guarda `.bak` antes de reescrever; senha escrita no Notion não entra no cofre.
@@ -714,6 +714,8 @@ Fora disso, ela executa o que você pedir com as suas permissões de usuário �
 O raciocínio sempre passa pela internet (é a API do motor escolhido). A **transcrição** só fica 100% no seu Mac se o modelo de voz offline estiver instalado: Ajustes do Sistema › Teclado › Ditado, com Português (Brasil). Sem ele, a Apple transcreve nos servidores dela. O app registra qual modo está em uso no log (`{"type":"engine","onDevice":true|false}`).
 
 ## Quando o provedor falha
+
+**Erro passageiro tenta de novo antes de trocar (29/11/2026).** Às 17:57:56, no meio de um pedido com nove leituras do Notion já feitas, a nvidia respondeu "502 Upstream request failed" e o pedido morreu: o 502 não estava em nenhuma regra (só 503 e 504 trocavam de provedor). Agora 500 e 502 valem **uma** nova tentativa no mesmo provedor, 2 s depois, que guarda o histórico e o que ela já fez; se falhar de novo, passa para a reserva. Se ela já tinha começado a falar, não repete (a fala sairia duas vezes). Um 400 nunca é passageiro. `test/passageiro.test.js`.
 
 Ela se vira sozinha antes de reclamar, porque cada falha pede uma reação diferente:
 

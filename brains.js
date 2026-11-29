@@ -1878,9 +1878,22 @@ function ferramentaNaoSuportada(err) {
   );
 }
 
+/// Erro do servidor do provedor que costuma passar sozinho (o "Upstream
+/// request failed" da nvidia é o modelo do outro lado que caiu por um
+/// instante). Vale uma nova tentativa no mesmo provedor antes de trocar.
+const PAUSA_PASSAGEIRO_MS = 2_000;
+function erroPassageiro(err) {
+  if (err?.status === 500 || err?.status === 502) return true;
+  // O texto só vale sem código, ou com código 5xx: um 400 é pedido errado, nunca passageiro.
+  const semCodigoOu5xx = !err?.status || err.status >= 500;
+  return semCodigoOu5xx && /upstream request failed|bad gateway/i.test(err?.message || "");
+}
+
 /// Provedor esgotado ou indisponível: vale trocar de provedor, não insistir.
 function provedorEsgotado(err) {
   return (
+    // 500/502 só chegam aqui depois da nova tentativa (erroPassageiro).
+    erroPassageiro(err) ||
     err?.limiteBatido === true ||
     err?.pedidoGrande === true ||
     err?.chaveRuim === true ||
@@ -2391,6 +2404,7 @@ class CadeiaDeCerebros {
     // Uma espera por provedor, por pergunta. Sem esta trava, um provedor que
     // responde 429 em sequência prenderia a resposta num laço de esperas.
     const jaEsperou = new Set();
+    const jaRepetiu = new Set();
 
     while (this.atual < this.etapas.length) {
       let falou = false;
@@ -2405,6 +2419,19 @@ class CadeiaDeCerebros {
         if (err?.cancelado) throw err;
         ultimo = err;
         const temProximo = this.atual + 1 < this.etapas.length;
+
+        // ERRO PASSAGEIRO: tenta UMA vez de novo no mesmo provedor, que guarda o
+        // histórico (inclusive o que ela já fez neste pedido). 29/11/2026,
+        // 17:57:56: "502 Upstream request failed" da nvidia depois de nove
+        // leituras do Notion; o 502 não estava em nenhuma regra e o pedido
+        // morreu. Se ela já falou, não repete: a fala sairia duas vezes.
+        const aqui = this.etapas[this.atual].provider;
+        if (!falou && erroPassageiro(err) && !jaRepetiu.has(aqui)) {
+          jaRepetiu.add(aqui);
+          opcoes.onDebug?.(`${aqui} deu ${err.status} (${err.message}); tentando de novo em 2 s, com o histórico`);
+          await new Promise((r) => setTimeout(r, PAUSA_PASSAGEIRO_MS));
+          continue;
+        }
         if (falou || !provedorEsgotado(err) || !temProximo) throw err;
 
         // ESPERAR ANTES DE TROCAR, quando o provedor disse quanto esperar e é
