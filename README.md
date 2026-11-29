@@ -668,7 +668,16 @@ Três travas que não dependem de o modelo se comportar:
 2. **Apagar é mandar para o Lixo**, pelo Finder — dá para recuperar. Ela nunca usa `rm` para apagar arquivo seu. Fora da sua pasta, ou a pasta inteira, só com o seu sim. Sobrescrever um arquivo existente guarda um `.bak` ao lado, e nem `write_file` nem `edit_file` escrevem no cofre da memória.
 3. **Mensagem para outra pessoa sempre pede confirmação**, mesmo sem nada de perigoso no texto: ela lê em voz alta para quem vai e o que vai, e só manda depois do seu sim. (No WhatsApp ela deixa pronto e o enter é seu — ver acima.)
 
-4. **Senha colada no chat também não sai** (29/11/2026): "senha: …", "password=…" e "pwd: …" viram `senha: [senha escondida]` antes de tudo, e ela responde que login é na janela do navegador. Em 29/11, às 16:01, a senha do sistema do trabalho colada no chat foi para o log, para a nota da conversa e para o provedor.
+4. **Senha não vai para o provedor** (29/11/2026). Às 16:01 a senha do sistema do trabalho colada no chat foi para a nvidia, o log e o cofre. Agora a régua do `segredos.js` pega `senha: X`, `senha do wifi: X`, `a senha é X` (quando X parece senha: letra e número ou símbolo), `DB_PASSWORD=X`, `"password": "X"`, e token/secret/api_key com valor longo; conversa sobre senha ("a senha é obrigatória") passa intacta. E ela é aplicada em **todo caminho até o modelo**, não só no chat:
+
+   | Caminho | Onde está a trava |
+   | --- | --- |
+   | O que você fala ou escreve | `main.js`, antes de tudo (rede, log, histórico) |
+   | Arquivo anexado | `brains.js`, nos três formatos de mensagem |
+   | Resultado de ferramenta (arquivo lido, terminal, área de transferência, tela do navegador, Notion) | `tools.js`, `executar`, antes de voltar ao modelo |
+   | Prompt (notas do cofre, fio da conversa anterior) | `brains.js`, `semSegredosNoPrompt` em todo cérebro |
+
+   O caminho de volta também é travado: como ela só vê `[senha escondida]`, `write_file` e `edit_file` recusam gravar a marca, senão regravar um `.env` trocaria a senha real por ela. `test/senhas.test.js` cobre cada caminho. O que **não** é coberto: senha dentro de uma imagem ou PDF escaneado que você anexar (vai como imagem) e senha sem rótulo nenhum solta numa frase.
 5. **Chave colada no chat não sai do Mac** (`segredos.js`, 28/11/2026). Em 27/11 a chave do Notion colada no chat foi numa busca na web, em catorze `curl`, no `eve.log` e na nota da conversa no cofre. Agora chave com prefixo conhecido (`ntn_`, `secret_`, `gsk_`, `nvapi-`, `AIza`, `sk-`, `tvly-`…) é trocada por `[chave escondida]` logo na entrada, antes da rede, dos agentes, do histórico e do log; o modelo recebe só uma nota dizendo que havia uma e que o lugar dela é Ajustes › Conexões. O log e as conversas salvas passam pela mesma régua, e `web_search`/`read_webpage` recusam chave na consulta. Id de página do Notion e hash de commit não são chave.
 
 Fora disso, ela executa o que você pedir com as suas permissões de usuário — trate-a como um terminal que entende português.

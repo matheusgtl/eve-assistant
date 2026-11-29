@@ -12,6 +12,14 @@
 // 61%" ou "hoje é quinta" sem gastar uma ferramenta para descobrir.
 
 const { toolDefinitions, runTool } = require("./tools.js");
+const { redigir } = require("./segredos.js");
+
+/// TRAVA: senha e chave não saem no prompt (29/11/2026, "existe alguma forma
+/// dela não enviar senhas para o nvidia?"). O prompt leva as notas do cofre
+/// abertas para a pergunta e o fio da conversa anterior: uma nota dele com
+/// "senha do wifi: …" iria inteira para o provedor. Todo cérebro embrulha o
+/// prompt aqui (test/senhas.test.js confere os construtores).
+const semSegredosNoPrompt = (prompt) => (...args) => redigir(prompt(...args));
 const { lerLimites } = require("./agentes.js");
 
 const ESTILOS = {
@@ -1281,7 +1289,7 @@ function partesDoUsuario(texto, anexo) {
     partes.push({ inlineData: { mimeType: anexo.mime, data: anexo.base64 } });
     partes.push({ text: `[arquivo anexado: ${anexo.nome}]` });
   } else if (anexo?.texto) {
-    partes.push({ text: `[arquivo anexado: ${anexo.nome}]\n\n${anexo.texto}` });
+    partes.push({ text: `[arquivo anexado: ${anexo.nome}]\n\n${redigir(anexo.texto)}` });
   }
   partes.push({ text: texto });
   return partes;
@@ -1354,7 +1362,7 @@ class GeminiBrain {
     this.contents = [];
     // Função que devolve o prompt do sistema atualizado (nome, estilo, hora,
     // estado da máquina). Sem ela, usa o prompt mínimo.
-    this.prompt = prompt || (() => SYSTEM_PROMPT);
+    this.prompt = semSegredosNoPrompt(prompt || (() => SYSTEM_PROMPT));
 
     // Quanto o modelo "pensa" antes de responder. Para uma assistente de voz,
     // pensar muito é latência pura: ela fica calada enquanto raciocina sobre
@@ -1730,7 +1738,7 @@ function ferramentasOpenAI() {
 /// Conteúdo da mensagem do usuário, com anexo quando houver.
 function conteudoOpenAI(texto, anexo) {
   if (!anexo) return texto;
-  if (anexo.texto) return `[arquivo anexado: ${anexo.nome}]\n\n${anexo.texto}\n\n${texto}`;
+  if (anexo.texto) return `[arquivo anexado: ${anexo.nome}]\n\n${redigir(anexo.texto)}\n\n${texto}`;
   if (anexo.base64 && /^image\//.test(anexo.mime || "")) {
     return [
       { type: "image_url", image_url: { url: `data:${anexo.mime};base64,${anexo.base64}` } },
@@ -1912,7 +1920,7 @@ class OpenAIBrain {
     this.candidatos = [];
     this.descartados = new Set();
     this.messages = [];
-    this.prompt = prompt || (() => SYSTEM_PROMPT);
+    this.prompt = semSegredosNoPrompt(prompt || (() => SYSTEM_PROMPT));
   }
 
   reset() {
@@ -2151,7 +2159,7 @@ function conteudoClaude(texto, anexo) {
   if (!anexo) return texto;
   const blocos = [];
   if (anexo.texto) {
-    blocos.push({ type: "text", text: `[arquivo anexado: ${anexo.nome}]\n\n${anexo.texto}` });
+    blocos.push({ type: "text", text: `[arquivo anexado: ${anexo.nome}]\n\n${redigir(anexo.texto)}` });
   } else if (anexo.base64 && /^image\//.test(anexo.mime || "")) {
     blocos.push({
       type: "image",
@@ -2179,7 +2187,7 @@ class ClaudeBrain {
     // tocam, então a troca é só preço para baixo.
     this.model = model || "claude-opus-5-5";
     this.messages = [];
-    this.prompt = prompt || (() => SYSTEM_PROMPT);
+    this.prompt = semSegredosNoPrompt(prompt || (() => SYSTEM_PROMPT));
   }
 
   reset() {
@@ -2873,6 +2881,10 @@ module.exports = {
   FORMATO_CLAUDE,
   TETO_HISTORICO,
   RESULTADO_ANTIGO,
+  semSegredosNoPrompt,
+  conteudoOpenAI,
+  conteudoClaude,
+  partesDoUsuario,
   TETO_POR_PROVEDOR,
   FIO_CARACTERES,
   FIO_ITENS,

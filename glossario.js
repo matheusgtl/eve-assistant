@@ -164,7 +164,7 @@ function gruposDeTravas() {
         `**Erro repetido para:** a mesma ferramenta com o mesmo erro ${MESMO_ERRO_MAXIMO} vezes no mesmo pedido não roda de novo; ela diz o que falhou em vez de mudar o pedido dele (data, hora, texto) para contornar. Campo com o nome trocado (\`texto\` no lugar de \`titulo\`) é corrigido pelo código.`,
         "**Identidade:** se a voz de conversa secar, fala a voz de reserva; resposta que diz ter sido \"treinada pela NVIDIA\" nunca chega nele.",
         "**Chave não sai do Mac:** chave colada no chat é escondida antes de tudo (agentes, log, cofre) e nunca vai numa busca na web. O lugar dela é Ajustes › Conexões.",
-        "**Senha também não:** \"senha: …\" colada no chat vira [senha escondida] antes de chegar ao log, ao cofre e ao provedor. Login de sistema é ele quem faz, na janela do navegador.",
+        "**Senha também não vai para o provedor:** \"senha: …\", \"a senha é …\", `DB_PASSWORD=…`, token e api_key viram [senha escondida] em todo caminho até o modelo: o que ele fala, o arquivo anexado, o resultado de cada ferramenta (arquivo lido, terminal, navegador) e as notas que entram no prompt. Ela nunca vê a senha, e por isso não grava a marca por cima da senha de verdade num arquivo. Login de sistema é ele quem faz, na janela do navegador.",
       ],
     ],
     [

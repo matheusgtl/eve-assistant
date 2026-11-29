@@ -16,7 +16,7 @@
 //      gente, e não existe desfazer.
 
 const { Notion, idDe: idDeNotion } = require("./notion.js");
-const { temSegredo } = require("./segredos.js");
+const { temSegredo, redigirProfundo, temMarca } = require("./segredos.js");
 const { exec, execFile } = require("node:child_process");
 const { promisify } = require("node:util");
 const fs = require("node:fs/promises");
@@ -143,6 +143,11 @@ function sobrescreveArquivo(comando = "") {
 function lixoPrecisaDoSim(full) {
   return !path.resolve(full).startsWith(HOME + path.sep);
 }
+
+const MARCA_NA_ESCRITA =
+  "o texto tem uma senha ou chave escondida ([senha escondida]/[chave escondida]): você nunca vê a de verdade, e " +
+  "gravar isso trocaria a senha real pela marca. Deixe a linha da senha como está (edit_file só no resto) " +
+  "ou peça para ele mudar essa linha à mão.";
 
 function isDangerous(texto = "") {
   return DANGEROUS.some((re) => re.test(texto));
@@ -894,6 +899,9 @@ const executors = {
   },
 
   async write_file({ filepath, content }) {
+    // O caminho de volta: ela leu o arquivo com a senha já escondida pela
+    // trava; regravar trocaria a senha de verdade pela marca.
+    if (temMarca(content)) return { error: MARCA_NA_ESCRITA };
     try {
       const full = resolvePath(filepath);
       const barrado = escritaNoCofre(full) || escritaNoCofre(String(filepath || ""));
@@ -919,6 +927,7 @@ const executors = {
   },
 
   async edit_file({ filepath, old, new: novo }) {
+    if (temMarca(novo) || temMarca(old)) return { error: MARCA_NA_ESCRITA };
     try {
       const full = resolvePath(filepath);
       // 25/11: só o write_file tinha esta trava; o edit_file mexia no cofre por fora.
@@ -1714,7 +1723,11 @@ async function executar(name, input) {
       args = { ...args, confirmed: false };
       ignorouConfirmacao = true;
     }
-    const r = await fn(args);
+    const r0 = await fn(args);
+    // TRAVA (29/11/2026): senha e chave que aparecem no RESULTADO (um .env
+    // lido, um `cat`, a área de transferência, a tela do navegador) são
+    // escondidas aqui, antes de voltar ao modelo, que as mandaria ao provedor.
+    const r = redigirProfundo(r0);
     if (r?.needs_confirmation) {
       confirmacoes.pedir(name, args);
       ctx.onPedidoDeSim?.({ nome: name });

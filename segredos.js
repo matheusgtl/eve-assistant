@@ -34,12 +34,37 @@ const MARCA = "[chave escondida]";
 // marca é o RÓTULO seguido de ":" ou "=" (só "a senha é obrigatória" é
 // conversa, não senha). Sai só o valor; o rótulo fica, para a frase ainda
 // fazer sentido para ela.
-const SENHA = /\b(senha|password|passwd|pwd)(\s*[:=]\s*)(?![(\[])\S{4,}/gi;
+//
+// 29/11/2026, mais tarde: "existe alguma forma dela não enviar senhas para o
+// nvidia? adicione travas". Três formas, cada uma com a sua régua:
+//   SENHA      rótulo + ":" ou "=" (também em .env e JSON: DB_PASSWORD=…,
+//              "password": "…"). Qualquer valor de 4+ caracteres.
+//   SENHA_DITA "a senha é X", "senha X", "password X": sem separador, o valor
+//              precisa PARECER senha (letra e número ou símbolo, 6+), senão
+//              "a senha é obrigatória" sumiria da conversa.
+//   CHAVE_ROTULADA token/secret/api_key… + ":" ou "=" e valor de 12+
+//              ("o token: 2796" é conversa; um token de verdade é longo).
+// O `(?<!\[)` e o `(?!\[)` impedem de esconder a própria marca de novo.
+const ANTES = "(?<![A-Za-z\\[])";
+const VALOR = "(?![(\\[])[^\\s\"'`,;]";
+// "senha do wifi: X", "senha do banco = X": até 4 palavras entre o rótulo e o separador.
+const SENHA = new RegExp(
+  `${ANTES}(senha|password|passwd|pwd)((?:\\s+[^\\s:=]{1,20}){0,4}["'\`]?\\s*[:=]\\s*["'\`]?)${VALOR}{4,}`,
+  "gi"
+);
+const SENHA_DITA = new RegExp(
+  `${ANTES}(senha|password)(\\s+(?:(?:é|eh|e|era|nova|atual)\\s+)?)(?=\\S*[A-Za-z])(?=\\S*[\\d!@#$%&*?+=._-])${VALOR}{6,}`,
+  "gi"
+);
+const CHAVE_ROTULADA = new RegExp(
+  `${ANTES}(token|secret|api[_-]?key|apikey|access[_-]?key|auth)(["'\`]?\\s*[:=]\\s*["'\`]?)${VALOR}{12,}`,
+  "gi"
+);
 const MARCA_SENHA = "[senha escondida]";
 
 function temSegredo(texto) {
   const t = String(texto ?? "");
-  return [...PADROES, SENHA].some((r) => {
+  return [...PADROES, SENHA, SENHA_DITA, CHAVE_ROTULADA].some((r) => {
     r.lastIndex = 0;
     return r.test(t);
   });
@@ -49,14 +74,30 @@ function temSegredo(texto) {
 function redigir(texto) {
   let t = String(texto ?? "");
   for (const r of PADROES) t = t.replace(r, MARCA);
-  return t.replace(SENHA, (_, rotulo, sep) => `${rotulo}${sep}${MARCA_SENHA}`);
+  t = t.replace(SENHA, (_, rotulo, sep) => `${rotulo}${sep}${MARCA_SENHA}`);
+  t = t.replace(SENHA_DITA, (_, rotulo, sep) => `${rotulo}${sep}${MARCA_SENHA}`);
+  return t.replace(CHAVE_ROTULADA, (_, rotulo, sep) => `${rotulo}${sep}${MARCA}`);
+}
+
+/// O mesmo, em cada texto de um objeto (resultado de ferramenta), sem mexer
+/// na estrutura: esconder no JSON já montado podia comer uma aspa e quebrá-lo.
+function redigirProfundo(v) {
+  if (typeof v === "string") return redigir(v);
+  if (Array.isArray(v)) return v.map(redigirProfundo);
+  if (v && typeof v === "object") {
+    const saida = {};
+    for (const [k, x] of Object.entries(v)) saida[k] = redigirProfundo(x);
+    return saida;
+  }
+  return v;
 }
 
 /// Qual serviço a chave parece ser, para dizer a ele onde colar.
 function servicoDe(texto) {
   const t = String(texto ?? "");
   SENHA.lastIndex = 0;
-  if (SENHA.test(t)) return "senha";
+  SENHA_DITA.lastIndex = 0;
+  if (SENHA.test(t) || SENHA_DITA.test(t)) return "senha";
   if (/\b(?:ntn_|secret_)[A-Za-z0-9]{20,}/.test(t)) return "Notion";
   if (/\bgsk_/.test(t)) return "Groq";
   if (/\bnvapi-/.test(t)) return "NVIDIA";
@@ -66,4 +107,8 @@ function servicoDe(texto) {
   return null;
 }
 
-module.exports = { temSegredo, redigir, servicoDe, MARCA, MARCA_SENHA };
+/// O texto leva uma marca de segredo escondido? Gravar isso num arquivo
+/// trocaria a senha de verdade pela marca (ver write_file e edit_file).
+const temMarca = (texto) => String(texto ?? "").includes(MARCA) || String(texto ?? "").includes(MARCA_SENHA);
+
+module.exports = { temSegredo, redigir, redigirProfundo, servicoDe, temMarca, MARCA, MARCA_SENHA };
