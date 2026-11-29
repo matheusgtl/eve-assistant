@@ -55,6 +55,7 @@ const { gerarGlossario, gerarTravas } = require("./glossario.js");
 const { Honestidade } = require("./honestidade.js");
 const { Notion } = require("./notion.js");
 const { Navegador } = require("./navegador.js");
+const seletorDeFerramentas = require("./seletor.js");
 const web = require("./web.js");
 
 // Fixa o nome ANTES de qualquer getPath: o app empacotado e o `npm start`
@@ -1359,7 +1360,9 @@ async function ask(userText, canal = "texto") {
   // O turno é DESTA conversa até o fim, mesmo que ele troque de conversa no
   // meio (CONVERSAS SIMULTÂNEAS, no topo).
   const s = sessoes.aberta;
-  const andando = sessoes.rodar(s, () => turnoDoAgente(s, { userText, textoParaAgente: textoParaAgente + notaDeSegredo, canal, ferramentasDoTurno }));
+  const andando = sessoes.rodar(s, () =>
+    turnoDoAgente(s, { userText, textoParaAgente: textoParaAgente + notaDeSegredo, canal, ferramentasDoTurno, viaSkill: !!viaSkill?.passos })
+  );
   enviarChats(); // o ponto de "trabalhando" na barra lateral
   try {
     await andando;
@@ -1368,7 +1371,7 @@ async function ask(userText, canal = "texto") {
   }
 }
 
-async function turnoDoAgente(s, { userText, textoParaAgente, canal, ferramentasDoTurno }) {
+async function turnoDoAgente(s, { userText, textoParaAgente, canal, ferramentasDoTurno, viaSkill = false }) {
   // O cérebro da sessão, não o da tela: se ele trocar de conversa, este turno
   // continua com o seu.
   const brain = s.brain;
@@ -1404,6 +1407,9 @@ async function turnoDoAgente(s, { userText, textoParaAgente, canal, ferramentasD
   s.turno = turno;
   log(turno.abertura);
 
+  // Ela tinha perguntado algo (botões ou pedido de sim)? A resposta dele é
+  // continuação: o seletor de ferramentas repete a escolha anterior.
+  const respondendoEla = !!s.escolhas || ferramentas.confirmacoes.temPedido;
   // Respondeu a um pedido de sim? Quem decide é esta fala, não o modelo.
   const decisao = ferramentas.confirmacoes.aoFalarDele(userText, s.id);
   if (decisao) log("confirmação:", decisao, "←", JSON.stringify(userText.slice(0, 40)));
@@ -1411,6 +1417,31 @@ async function turnoDoAgente(s, { userText, textoParaAgente, canal, ferramentasD
   sendDaConversa("ev:escolhas", null); // botões antigos saem: a pergunta já foi respondida
 
   const anexo = await lerAnexoPendente();
+
+  // A REDE ESCOLHE AS FERRAMENTAS (seletor.js, 29/11/2026): só as famílias
+  // do assunto vão para a nvidia, com mais_ferramentas de saída. Na dúvida,
+  // todas. A escolha mora na sessão: a continuação desta conversa a herda.
+  let escolhaDeFerramentas = { nomes: null, familias: null, motivo: "sem seletor" };
+  try {
+    if (seletor) {
+      escolhaDeFerramentas = seletor.escolher(userText, {
+        anterior: s.escolhaDeFerramentas || null,
+        usadasAntes: s.ferramentasAnteriores || [],
+        esperandoResposta: respondendoEla,
+        viaSkill,
+        anexo: !!anexo,
+      });
+    }
+  } catch (err) {
+    log("ferramentas: o seletor falhou, vão todas:", err.message);
+  }
+  s.escolhaDeFerramentas = escolhaDeFerramentas;
+  s.pediuMaisFerramentas = false;
+  log(
+    escolhaDeFerramentas.nomes
+      ? `ferramentas: ${escolhaDeFerramentas.nomes.length} de ${ferramentas.toolDefinitions.length} (${escolhaDeFerramentas.motivo})`
+      : `ferramentas: todas (${escolhaDeFerramentas.motivo})`
+  );
   // Antes do anotar: o item desta pergunta tem hora >= desde, e por isso não
   // entra no "fio" se o provedor trocar no meio dela (a pergunta já vai na
   // própria mensagem).
@@ -1492,6 +1523,12 @@ async function turnoDoAgente(s, { userText, textoParaAgente, canal, ferramentasD
     await brain.ask(textoParaAgente, {
       canal,
       anexo,
+      ferramentas: escolhaDeFerramentas.nomes,
+      // A escolha errou para menos: ela pediu as outras. Vira aprendizado.
+      onMaisFerramentas: (motivo) => {
+        s.pediuMaisFerramentas = true;
+        log("ferramentas: abriu todas no meio do pedido —", motivo);
+      },
       onSay: (texto) => opcoesDaFala.say(texto),
       // 28/11/2026: no fim dos passos ela agora RESUME o que fez (brains.js),
       // e o texto muda a cada vez; os botões vêm deste sinal, não da frase.
@@ -1622,6 +1659,16 @@ async function turnoDoAgente(s, { userText, textoParaAgente, canal, ferramentasD
     sendDaConversa("ev:escolhas", s.escolhas);
   }
   log(turno.fim("ok", brain?.provedorAtivo));
+  // O que o agente usou de fato ensina a rede das ferramentas.
+  try {
+    s.ferramentasAnteriores = [...ferramentasDoTurno];
+    if (s.pediuMaisFerramentas) s.escolhaDeFerramentas = { nomes: null, familias: null, motivo: "o pedido anterior precisou de todas" };
+    if (seletor?.aprender(userText, ferramentasDoTurno, { faltou: s.pediuMaisFerramentas, todas: !escolhaDeFerramentas.nomes })) {
+      salvarSeletorDepois();
+    }
+  } catch (err) {
+    log("ferramentas: o seletor não conseguiu aprender:", err.message);
+  }
   // O que o agente fez ensina a rede de linguagem (ver aposAgente).
   try {
     // A resposta inteira vai junto: conhecimento sem ferramenta vira lembrança
@@ -2036,6 +2083,49 @@ function iniciarPensamento() {
   log(`pensamento: rede de linguagem com ${e.ocultos} ocultos, ${e.exemplos} exemplos, acerto ${e.acerto}% (${Date.now() - t0} ms)`);
 }
 
+// A rede que escolhe as ferramentas de cada pedido (seletor.js).
+let seletor = null;
+const seletorPath = () => path.join(app.getPath("userData"), "seletor.json");
+
+function iniciarSeletor() {
+  const t0 = Date.now();
+  const novo = !fs.existsSync(seletorPath());
+  seletor = seletorDeFerramentas.carregar(seletorPath(), { log: (m) => log("ferramentas:", m) });
+  // Primeira vez: aprende com o histórico dele (o eve.log já sai sem segredos).
+  if (novo) {
+    try {
+      // O log antigo (antes de 28/11) pode ter chave sem redigir: o
+      // importador passa cada pedido pela régua de segredos antes de guardar.
+      const arquivo = logFile || path.join(app.getPath("logs"), "eve.log");
+      const n = seletor.importarDoLog(fs.readFileSync(arquivo, "utf8"));
+      log(`ferramentas: aprendeu ${n} pedido(s) do histórico do log`);
+      salvarSeletor();
+    } catch (err) {
+      log("ferramentas: não consegui ler o histórico do log:", err.message);
+    }
+  }
+  log(`ferramentas: rede pronta com ${seletor.exemplos.length} exemplo(s) dele (${Date.now() - t0} ms)`);
+}
+
+function salvarSeletor() {
+  if (!seletor) return;
+  try {
+    const tmp = seletorPath() + ".tmp";
+    fs.writeFileSync(tmp, JSON.stringify(seletor.salvar()));
+    fs.renameSync(tmp, seletorPath());
+  } catch (err) {
+    log("ferramentas: não consegui salvar o seletor:", err.message);
+  }
+}
+
+// Salvar a cada pedido seria escrever o arquivo inteiro toda vez; meio minuto
+// de folga junta vários pedidos numa gravação só.
+let salvarSeletorTimer = null;
+function salvarSeletorDepois() {
+  clearTimeout(salvarSeletorTimer);
+  salvarSeletorTimer = setTimeout(salvarSeletor, 30_000);
+}
+
 function salvarPensamento() {
   if (!pensamento) return;
   try {
@@ -2324,6 +2414,7 @@ app.whenReady().then(() => {
   iniciarLembretes();
   iniciarMente();
   iniciarPensamento();
+  iniciarSeletor();
   iniciarMemoria();
   agentes = new Agentes({
     arquivo: path.join(app.getPath("userData"), "agentes.json"),
@@ -2568,6 +2659,8 @@ app.on("before-quit", () => {
   clearInterval(menteTimer);
   salvarMente();
   salvarPensamento();
+  clearTimeout(salvarSeletorTimer);
+  salvarSeletor();
   atualizarCerebroRede();
   tray?.destroy();
   stopSpeaking();

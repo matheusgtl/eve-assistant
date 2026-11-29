@@ -19,6 +19,7 @@ Não abra o app (`npm start`) sem pedido. O teste de sistema mede esta máquina.
 - `registro.js`: formato do `~/Library/Logs/E.V.E/eve.log` (leia para diagnosticar)
 - `build/make-icon.swift`: ícone, logo e ícone da barra de menus a partir de `assets/logo-original.png`
 - `rede.js`: rede neural pulsada (do Pestinha); `sentidos.js`: o Mac como canais; `iniciativa.js`: travas e mensagens por conta própria. Mudou peso? `npm test mente`
+- `seletor.js`: rede que escolhe as famílias de ferramenta de cada pedido para a nvidia (núcleo sempre; na dúvida todas; `mais_ferramentas` abre todas no mesmo pedido, em `escolhaDoPedido` no brains). Aprende com o que cada pedido usou (`seletor.json`); na primeira abertura, com o eve.log. Família nova ou ferramenta nova: ponha numa família (`test/seletor.test.js` confere)
 - `pensamento.js`: rede de linguagem que responde sozinha (só leitura, em código) antes dos agentes; `lembrancas.js`: respostas de conhecimento que ela aprendeu com os agentes; `cerebroRede.js`: diário da rede em `<cofre>/rede/`; `glossario.js`: `GLOSSARIO.md` e `TRAVAS.md` no cofre (números das constantes; mudou uma trava, mude a nota); `renderer/abertura.js`: animação do primeiro uso do dia
 - `gastos.js`, `calculo.js`, `calendario.js`, `lembretes.js`, `web.js`, `pdf.js`, `sistema.js`, `tts.js`
 - `navegador.js`: janela de navegador dela com login persistente (`persist:navegador`, criada em `abaDoNavegador()` no main); abre, lê, clica, digita e aprende sistemas web para `<cofre>/sistemas/`. Clique que muda dado espera o sim; senha é dele

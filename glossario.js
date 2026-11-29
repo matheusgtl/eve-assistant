@@ -42,6 +42,7 @@ function secoes(nome) {
         ["Aprendizado", "um erro que ela cometeu e o jeito certo, para não repetir. Mora em `aprendizados/`, mapa em [[APRENDIZADOS]]."],
         ["Conversa", "o diário de uma conversa com você, com data, hora e as notas que ela usou. Mora em `Conversas/`, índice em [[CONVERSAS]]."],
         ["Skill", "um comando que você ensinou, com passos fixos. Mora em `Skills/`."],
+        ["Seletor de ferramentas", "a rede que lê o seu pedido antes da nvidia e decide quais famílias de ferramenta vão junto (arquivos, internet, agenda…). Na dúvida vão todas, e se faltar alguma ela pede e recebe todas no mesmo pedido. Aprende com o que cada pedido usou."],
         ["Sistema", "um site ou sistema web que ela aprendeu pelo navegador dela. O mapa (`sistemas/<nome>`) lista as telas; cada tela tem a sua nota, com campos, botões, colunas e para onde leva. A seção Anotações de cada uma é de vocês."],
         ["Quando", "a linha no topo de cada nota que diz em que situação ela deve ser aberta. \"nunca\" quer dizer: é para você ler, não viaja nas perguntas."],
         ["Ligações", "os links `[[...]]` entre notas. São o que faz o grafo do Obsidian mostrar uma rede só, em vez de pastas soltas."],

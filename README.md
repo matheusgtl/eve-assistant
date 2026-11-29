@@ -467,6 +467,22 @@ Desde 26/11 toda fala passa primeiro pela **rede de linguagem dela** (`pensament
 - **Com você.** "Não era isso" até 2 min depois de uma resposta local manda a pergunta original para os agentes, sobe o limiar daquela intenção em 8 pontos e guarda a frase como "outro". Cada resposta local que você não corrige desce o limiar 1 ponto (mínimo 55%, era 60%).
 - **Crescendo.** Na partida ela treina com as frases de partida mais tudo que aprendeu (`linguagem.json`, até 1.500); se não consegue separar os exemplos (acerto abaixo de 97%), ganha 8 neurônios ocultos, até 96. Intenção nova é um neurônio de saída novo.
 
+### A rede escolhe as ferramentas de cada pedido
+
+29/11/2026: "precisamos fazer a Sexta-Feira usar mais a rede neural para agir/pensar". Medido no log de 25 a 29/11: a rede de linguagem respondeu 0 de 47 perguntas, e só 1 era dela; as outras 46 eram raciocínio com várias ferramentas (analisar downloads, ler o Notion, navegar no intraesd), que só um modelo grande faz. Agir sozinha a rede não pode (02/11: ela afirmava o que não fez). Então ela passou a **pensar antes** da nvidia: `seletor.js` lê o pedido e decide quais **famílias** de ferramenta vão (arquivos, Mac, internet, agenda, gastos, cálculo, mensagens, skills). Memória e terminal vão sempre.
+
+É uma rede do mesmo tipo da de linguagem (os mesmos traços), mas com uma saída por família, porque um pedido pode precisar de duas. Palavras que não deixam dúvida ("lembrete", "R$", "notícias", "whatsapp", um link) votam junto: só acrescentam família, nunca tiram. Ela aprende com o que cada pedido usou de fato e, na primeira abertura, com o histórico do `eve.log`.
+
+| Trava | Por quê |
+| --- | --- |
+| Nenhuma família clara → **todas** | o atalho "só o núcleo" errou 8 de 40 no histórico ("quais as notícias de hoje" sem `web_search`) e foi tirado |
+| "continua", "sim, pode", resposta a um botão dela → herda a escolha anterior e o que foi usado | "continua" não diz o assunto |
+| Skill pelo menu "/" e pedido longo → todas | roteiro e trabalho de várias etapas |
+| `mais_ferramentas` vai junto quando há corte | se a que ela precisa ficou de fora, chama e recebe todas **no mesmo pedido**; a rede aprende com o erro |
+| Ferramenta que já está no histórico vai sempre | a API pode recusar histórico que chama ferramenta não declarada |
+
+Medido no histórico dele, treinando com uma parte e testando no resto (5 rodadas): de ~2.800 para ~1.450 tokens de ferramentas por pedido em média (−48%), cortando em 26 de 40 pedidos; nos 2 cortes "errados" a ferramenta que faltou era `ler_pdf` num endereço de site, que já era um engano dela. O log mostra a escolha de cada pedido: `ferramentas: 18 de 37 (rede (agenda pela palavra, …))` ou `ferramentas: todas (motivo)`, e `abriu todas no meio do pedido` quando a escolha errou para menos. Treino completo só na abertura (~0,8 s com 1.200 exemplos); depois de cada pedido, um treino rápido com o exemplo novo.
+
 ### Aprendendo com os agentes: lembranças
 
 Desde 26/11/2026 ("quero que ela pense mais com a rede neural e aprenda com os outros modelos"), quando um agente responde uma pergunta de **conhecimento sem usar ferramenta** ("me explique redes neurais", "o que é fotossíntese"), a resposta fica guardada (`lembrancas.js`, dentro do `linguagem.json`). Da próxima vez que ele perguntar a mesma coisa (mesmo tipo de pergunta, "o que é", "por que", "como"..., e quase as mesmas palavras que importam, Jaccard ≥ 0,8), ela responde de memória, sem chamar ninguém, e a tela mostra `⚙ rede neural · lembrou do que aprendeu com o agente`. "Não era isso" (ou "pensa de novo") esquece a lembrança e manda a pergunta para o agente, que responde de novo — e a resposta nova é a que fica.

@@ -20,6 +20,54 @@ const { redigir } = require("./segredos.js");
 /// "senha do wifi: …" iria inteira para o provedor. Todo cérebro embrulha o
 /// prompt aqui (test/senhas.test.js confere os construtores).
 const semSegredosNoPrompt = (prompt) => (...args) => redigir(prompt(...args));
+
+// ---------------------------------------------------------------------------
+// As ferramentas de cada pedido (seletor.js, 29/11/2026). O main manda em
+// `ferramentas` os nomes que a rede escolheu, ou null para todas. Quando há
+// corte, `mais_ferramentas` vai junto: se a que ela precisa ficou de fora,
+// ela chama e recebe todas no MESMO pedido. Chamar uma de fora (que ela
+// conhece do histórico) também abre todas.
+// ---------------------------------------------------------------------------
+const { META: MAIS_FERRAMENTAS } = require("./seletor.js");
+const DEF_MAIS_FERRAMENTAS = {
+  name: MAIS_FERRAMENTAS,
+  description: "Pede as outras ferramentas, quando a que você precisa não está nesta lista.",
+  input_schema: { type: "object", properties: {} },
+};
+
+/// `jaUsadas`: nomes de ferramenta que aparecem no histórico. Vão sempre: a
+/// API pode recusar um histórico que chama ferramenta não declarada.
+function escolhaDoPedido(ferramentas, { onDebug, onMaisFerramentas, jaUsadas = [] } = {}) {
+  const e = { nomes: Array.isArray(ferramentas) ? new Set([...ferramentas, ...jaUsadas]) : null };
+  const abrirTodas = (motivo) => {
+    if (!e.nomes) return;
+    e.nomes = null;
+    onDebug?.(`ferramentas: ${motivo}; agora vão todas`);
+    onMaisFerramentas?.(motivo);
+  };
+  return {
+    get todas() {
+      return !e.nomes;
+    },
+    defs: () => (e.nomes ? [...toolDefinitions.filter((t) => e.nomes.has(t.name)), DEF_MAIS_FERRAMENTAS] : toolDefinitions),
+    embrulhar(rodar, onTool) {
+      const rodarE = async (nome, args) => {
+        if (nome === MAIS_FERRAMENTAS) {
+          abrirTodas("ela pediu mais_ferramentas");
+          return JSON.stringify({ ok: true, aviso: "agora você tem todas as ferramentas: chame a que precisa." });
+        }
+        if (e.nomes && !e.nomes.has(nome)) abrirTodas(`chamou ${nome}, que estava fora`);
+        return rodar(nome, args);
+      };
+      rodarE.resumo = rodar.resumo;
+      // mais_ferramentas não é ação: não aparece na tela, no log de ferramentas nem na honestidade.
+      const onToolE = (nome, args) => {
+        if (nome !== MAIS_FERRAMENTAS) onTool?.(nome, args);
+      };
+      return { rodar: rodarE, onTool: onToolE };
+    },
+  };
+}
 const { lerLimites } = require("./agentes.js");
 
 const ESTILOS = {
@@ -767,6 +815,7 @@ function encolherAntigos(mensagens, { continua, inicioValido, encolher }) {
 }
 
 const FORMATO_OPENAI = {
+  nomesUsados: (ms) => ms.flatMap((m) => (m.tool_calls || []).map((c) => c.function?.name).filter(Boolean)),
   continua: (m) => m.role === "tool",
   inicioValido: (m) => m.role === "user",
   encolher: (m) => {
@@ -775,6 +824,7 @@ const FORMATO_OPENAI = {
   },
 };
 const FORMATO_GEMINI = {
+  nomesUsados: (ms) => ms.flatMap((m) => (m.parts || []).map((p) => p.functionCall?.name).filter(Boolean)),
   continua: (m) => (m.parts || []).some((p) => p.functionResponse),
   inicioValido: (m) => m.role === "user",
   encolher: (m) => ({
@@ -788,6 +838,8 @@ const FORMATO_GEMINI = {
   }),
 };
 const FORMATO_CLAUDE = {
+  nomesUsados: (ms) =>
+    ms.flatMap((m) => (Array.isArray(m.content) ? m.content.filter((c) => c.type === "tool_use").map((c) => c.name) : [])),
   continua: (m) =>
     m.role === "user" && Array.isArray(m.content) && m.content.some((c) => c.type === "tool_result"),
   inicioValido: (m) => m.role === "user",
@@ -876,10 +928,10 @@ function toGeminiSchema(schema) {
   return out;
 }
 
-function geminiTools() {
+function geminiTools(defs = toolDefinitions) {
   return [
     {
-      function_declarations: toolDefinitions.map((tool) => {
+      function_declarations: defs.map((tool) => {
         const decl = { name: tool.name, description: tool.description };
         const props = tool.input_schema?.properties || {};
         // Ferramenta sem parâmetros: o Gemini rejeita um OBJECT vazio, então omitimos.
@@ -1571,12 +1623,14 @@ class GeminiBrain {
     throw erro;
   }
 
-  async ask(userText, { onSay, onTool, onDebug, onModel, onUso, canal, anexo, onLimite }) {
+  async ask(userText, { onSay, onTool, onDebug, onModel, onUso, canal, anexo, onLimite, ferramentas, onMaisFerramentas }) {
     if (!this.model) await this.carregarCandidatos(onDebug);
     this.abortador = new AbortController();
     this.contents.push({ role: "user", parts: partesDoUsuario(userText, anexo) });
     this.contents = podarHistorico(this.contents, FORMATO_GEMINI, tetoDe("gemini"));
-    const rodar = guardaDeRepeticao();
+    const escolha = escolhaDoPedido(ferramentas, { onDebug, onMaisFerramentas, jaUsadas: FORMATO_GEMINI.nomesUsados(this.contents) });
+    let rodar;
+    ({ rodar, onTool } = escolha.embrulhar(guardaDeRepeticao(), onTool));
 
     for (let turn = 0; turn < MAX_TURNS; turn++) {
       let corpoDoPedido = null;
@@ -1584,7 +1638,7 @@ class GeminiBrain {
         (corpoDoPedido = {
           systemInstruction: { parts: [{ text: this.prompt({ canal, provedor: "gemini" }) }] },
           contents: this.contents,
-          tools: geminiTools(),
+          tools: geminiTools(escolha.defs()),
           // Resposta falada é curta; teto menor fecha a geração mais cedo.
           generationConfig: {
             temperature: 0.6,
@@ -1728,8 +1782,8 @@ const PROVEDORES = {
 /// As 18 ferramentas no formato da OpenAI. O schema interno já é JSON Schema,
 /// que é exatamente o que esse formato espera — diferente do Gemini, que exige
 /// os tipos em MAIÚSCULAS e uma conversão à parte.
-function ferramentasOpenAI() {
-  return toolDefinitions.map((t) => ({
+function ferramentasOpenAI(defs = toolDefinitions) {
+  return defs.map((t) => ({
     type: "function",
     function: { name: t.name, description: t.description, parameters: t.input_schema },
   }));
@@ -2067,18 +2121,20 @@ class OpenAIBrain {
     }
   }
 
-  async ask(userText, { onSay, onTool, onDebug, canal, anexo, onModeloProvedor, onUso, onLimite }) {
+  async ask(userText, { onSay, onTool, onDebug, canal, anexo, onModeloProvedor, onUso, onLimite, ferramentas, onMaisFerramentas }) {
     this.abortador = new AbortController();
     this.messages.push({ role: "user", content: conteudoOpenAI(userText, anexo) });
     this.messages = podarHistorico(this.messages, FORMATO_OPENAI, tetoDe(this.provider, !this.semFerramentas));
-    const rodar = guardaDeRepeticao();
+    const escolha = escolhaDoPedido(ferramentas, { onDebug, onMaisFerramentas, jaUsadas: FORMATO_OPENAI.nomesUsados(this.messages) });
+    let rodar;
+    ({ rodar, onTool } = escolha.embrulhar(guardaDeRepeticao(), onTool));
 
     for (let turn = 0; turn < MAX_TURNS; turn++) {
       let corpoDoPedido = null;
       const { texto, chamadas, uso, limites } = await this.gerarComModeloValido(
         (corpoDoPedido = {
           messages: [{ role: "system", content: this.prompt({ canal, provedor: this.provider }) }, ...this.messages],
-          ...(this.semFerramentas ? {} : { tools: ferramentasOpenAI() }),
+          ...(this.semFerramentas ? {} : { tools: ferramentasOpenAI(escolha.defs()) }),
           temperature: 0.6,
           max_tokens: canal === "texto" ? 2048 : 1024,
         }),
@@ -2128,7 +2184,7 @@ class OpenAIBrain {
         const { texto } = await this.gerarComModeloValido(
           {
             messages: [{ role: "system", content: this.prompt({ canal, provedor: this.provider }) }, ...this.messages],
-            tools: ferramentasOpenAI(),
+            tools: ferramentasOpenAI(escolha.defs()),
             tool_choice: "none",
             temperature: 0.4,
             max_tokens: 600,
@@ -2198,10 +2254,12 @@ class ClaudeBrain {
   /// interface poder chamar cancelar() sem saber qual cérebro está ativo.
   cancelar() {}
 
-  async ask(userText, { onSay, onTool, canal, anexo, onUso, onLimite }) {
+  async ask(userText, { onSay, onTool, onDebug, canal, anexo, onUso, onLimite, ferramentas, onMaisFerramentas }) {
     this.messages.push({ role: "user", content: conteudoClaude(userText, anexo) });
     this.messages = podarHistorico(this.messages, FORMATO_CLAUDE, tetoDe("anthropic"));
-    const rodar = guardaDeRepeticao();
+    const escolha = escolhaDoPedido(ferramentas, { onDebug, onMaisFerramentas, jaUsadas: FORMATO_CLAUDE.nomesUsados(this.messages) });
+    let rodar;
+    ({ rodar, onTool } = escolha.embrulhar(guardaDeRepeticao(), onTool));
 
     for (let turn = 0; turn < MAX_TURNS; turn++) {
       const response = await this.client.messages.create({
@@ -2210,7 +2268,7 @@ class ClaudeBrain {
         system: this.prompt({ canal, provedor: "anthropic" }),
         thinking: { type: "adaptive" },
         output_config: { effort: "medium" },
-        tools: toolDefinitions,
+        tools: escolha.defs(),
         messages: this.messages,
       });
 
@@ -2882,6 +2940,9 @@ module.exports = {
   TETO_HISTORICO,
   RESULTADO_ANTIGO,
   semSegredosNoPrompt,
+  escolhaDoPedido,
+  ferramentasOpenAI,
+  geminiTools,
   conteudoOpenAI,
   conteudoClaude,
   partesDoUsuario,
