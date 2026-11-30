@@ -180,7 +180,9 @@ Também: `nome: "fatos/x"` sem `pasta` ia para `processos/fatos-x`; a pasta do n
 - a pasta liga a cada página de dentro (`→ [[notion/paginas/…]]`), e o mapa põe as pastas no fim, numa seção própria (esquema 3 do `notionCofre.js`, que recopia sozinho na abertura);
 - toda leitura de página do cofre (`consultar_memoria`, `read_file`, `notion` pelo id ou pelo nome da nota) passa por `filaDoNotion.js`, que devolve `leitura`: quantas de quantas páginas já foram lidas (as pastas não contam), e a `proxima` que falta, na ordem do mapa;
 - reler a mesma página em menos de 20 minutos volta com aviso e só o começo do texto; 5 páginas sem anotar fato trazem um `lembrete`;
-- o que foi lido fica em `<cofre>/notion/.lidas.json`, e página editada depois de lida volta para a fila. A skill `/conhecer-matheus` segue a `proxima` e não grava mais progresso. `test/fila-notion.test.js`.
+- o que foi lido fica em `<cofre>/notion/.lidas.json`, e página editada depois de lida volta para a fila. A skill `/ler-notion` (até 30/11 `/conhecer-matheus`) segue a `proxima` e não grava mais progresso. `test/fila-notion.test.js`.
+
+**30/11/2026, 14:10 (quarto teste).** Ela leu umas 35 páginas e escreveu sete notas, mas só uma chegou ao cofre: duas `anotar_memoria` com o mesmo "já existe nota parecida" fizeram a guarda de "mesmo erro" recusar **toda** `anotar_memoria` seguinte, de outras notas, sem nada no log. Agora, nas ferramentas da memória, o erro conta por **nota** (`chaveDoErro` no `brains.js`), e toda recusa da guarda vai para o log. Também: nota de uma série (`notion-*`, com 2 ou mais irmãs) não é tomada por duplicata da irmã; a fila do Notion compara a **data de edição no Notion**, não a hora do arquivo (a recópia do esquema 3 no meio da leitura fazia tudo parecer novo); e o `relevantes` não abre página do Notion que é só índice ("Junho - 26", que só tem um link) e, no empate, prefere a nota de fatos.
 
 ## Contexto de cada conversa
 

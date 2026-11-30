@@ -91,10 +91,24 @@ const PASTA = "421ea19b-9a64-806b-8931-d30557ac0999";
     assert.ok(fs.existsSync(path.join(cofre, ARQUIVO)), "o que foi lido fica no cofre");
     const outroDia = new Memoria({ pasta: cofre, onDebug: () => {} });
     assert.strictEqual((await outroDia.consultar("notion/mapa-do-notion")).leitura.lidas, "6 de 9 páginas", "abre de novo e continua de onde parou");
-    // Página editada depois de lida volta para a fila.
+    // Recopiar sem o Notion mudar nada (30/11, 14:08: o esquema 3 reescreveu
+    // as 165 notas no meio da leitura) não devolve página para a fila.
+    const arquivoDaPrimeira = path.join(cofre, primeira + ".md");
     const futuro = new Date(Date.now() + 60_000);
-    fs.utimesSync(path.join(cofre, primeira + ".md"), futuro, futuro);
-    assert.strictEqual(new FilaDoNotion(cofre).estado().lidas, "5 de 9 páginas", "a página que mudou volta a faltar");
+    fs.utimesSync(arquivoDaPrimeira, futuro, futuro);
+    assert.strictEqual(new FilaDoNotion(cofre).estado().lidas, "6 de 9 páginas", "reescrever o arquivo não é a página mudar");
+    // O Notion editou a página depois de lida: volta a faltar.
+    fs.writeFileSync(arquivoDaPrimeira, fs.readFileSync(arquivoDaPrimeira, "utf8").replace(/^notion_editado: .*$/m, "notion_editado: 2026-12-01T10:00:00.000Z"));
+    assert.strictEqual(new FilaDoNotion(cofre).estado().lidas, "5 de 9 páginas", "a página que mudou no Notion volta a faltar");
+
+    // ------------------------------------------------ 6. página que é só índice não abre sozinha
+    // 30/11/2026: "o que eu fiz em junho" abria "Junho - 26", que só tem um link.
+    fs.writeFileSync(path.join(cofre, "notion", "paginas", "2026-junho-26-4cab4e3d.md"),
+      "---\nquando: ele perguntar sobre \"Junho - 26\" (do Notion dele)\nnotion_id: x\n---\n\n# Junho - 26\n\n*Copiada do Notion dele (página).*\n\n🗂 base: 📁 → [[notion/paginas/base-x]]\n\n## Anotações\n\n*O que vocês anotarem aqui fica.*\n");
+    await memoria.anotar({ nome: "fatos/linha-do-tempo", quando: "ele perguntar o que aconteceu num mês (junho, julho)", conteudo: "# Linha\n\n- Junho: fez 21 anos." });
+    const junho = await memoria.relevantes("o que eu fiz em junho", { maximo: 2 });
+    assert.ok(!junho.some((n) => n.nome.includes("junho-26")), `a página só de link não abre: ${junho.map((n) => n.nome)}`);
+    assert.strictEqual(junho[0]?.nome, "fatos/linha-do-tempo", "a nota de fatos abre no lugar dela");
 
     console.log("✓ fila do notion: a pasta liga às páginas; o código conta as lidas, aponta a próxima, avisa a releitura (até por read_file) e lembra de anotar");
   } catch (err) {

@@ -499,6 +499,12 @@ const chamar = async (nome, args) => JSON.parse(await ferramentas.runTool(nome, 
   const insistiu = await mem.anotar({ nome: "regra-dizimo", pasta: "processos", quando: "quando cair o pagamento do salário, separar o dízimo", conteudo: "# Regra\n\n10%." });
   assert.ok(insistiu.ok, "insistir com o mesmo nome cria: pode ser mesmo outro assunto");
 
+  // 30/11/2026, 14:10: série de notas (notion-*) não é duplicata da irmã.
+  await mem.anotar({ nome: "notion-hobbies-e-gostos", pasta: "fatos", quando: "ele perguntar dos hobbies e gostos dele no Notion", conteudo: "# Hobbies\n\nRelógios e carros." });
+  // A segunda da série ainda passa pelo "chame de novo" (uma irmã só não é série).
+  for (let i = 0; i < 2; i++) await mem.anotar({ nome: "notion-rotina", pasta: "fatos", quando: "ele perguntar da rotina dele no Notion", conteudo: "# Rotina\n\nAcorda cedo." });
+  const irma = await mem.anotar({ nome: "notion-pessoas", pasta: "fatos", quando: "ele perguntar das pessoas do Notion dele, gostos e hobbies delas", conteudo: "# Pessoas\n\nA mãe dele." });
+  assert.ok(irma.ok, `nota da série notion-* passa de primeira: ${irma.erro}`);
   const outra = await mem.anotar({ nome: "julia", pasta: "fatos", quando: "quando ele falar da Júlia", conteudo: "# Júlia\n\nAmiga." });
   assert.ok(outra.ok, "assunto sem nota parecida passa direto");
 

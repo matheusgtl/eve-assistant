@@ -77,6 +77,24 @@ const { guardaDeRepeticao } = require("../brains.js");
   assert.strictEqual(terceira.repetida, true);
   assert.ok(/mesmo erro/.test(terceira.error), terceira.error);
   assert.ok(/não mude|nao mude/i.test(terceira.error), "o recado diz para não mudar o pedido dele");
+  // 30/11/2026, 14:10: duas anotar_memoria com o mesmo "já existe nota
+  // parecida" bloquearam TODAS as anotações seguintes, de outras notas, sem
+  // aparecer no log. Na memória o erro é da nota: outra nota passa, e a
+  // recusa é avisada.
+  let gravadas = 0;
+  const recusas = [];
+  const rodarMemoria = guardaDeRepeticao(
+    async (nome, args) => (args.nome === "fatos/notion-pessoas" ? JSON.stringify({ error: "já existe nota parecida" }) : (gravadas++, JSON.stringify({ ok: true }))),
+    { onRecusa: (n, e) => recusas.push(`${n}: ${e}`) }
+  );
+  await rodarMemoria("anotar_memoria", { nome: "fatos/notion-pessoas", conteudo: "a" });
+  await rodarMemoria("anotar_memoria", { nome: "fatos/notion-pessoas", conteudo: "b" });
+  const outraNota = JSON.parse(await rodarMemoria("anotar_memoria", { nome: "fatos/notion-estudos", conteudo: "c" }));
+  assert.ok(outraNota.ok, `outra nota não herda o erro da primeira: ${JSON.stringify(outraNota)}`);
+  const mesmaNota = JSON.parse(await rodarMemoria("anotar_memoria", { nome: "fatos/notion-pessoas", conteudo: "d" }));
+  assert.strictEqual(mesmaNota.repetida, true, "a mesma nota, pela terceira vez, para");
+  assert.strictEqual(gravadas, 1);
+  assert.strictEqual(recusas.length, 1, "e a recusa da guarda é avisada (vai para o log)");
 
   // Erro diferente (outro arquivo que não existe) não é o mesmo erro.
   let lidas = 0;

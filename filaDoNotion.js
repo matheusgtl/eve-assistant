@@ -10,7 +10,7 @@
 //
 // O que foi lido fica em `<cofre>/notion/.lidas.json` (o Obsidian não lista
 // arquivo com ponto): o "Continua" do dia seguinte começa de onde parou.
-// Página editada depois de lida volta para a fila.
+// Página que o Notion editou depois de lida volta para a fila.
 
 "use strict";
 
@@ -58,18 +58,28 @@ class FilaDoNotion {
     }));
   }
 
-  alterada(nome) {
+  /// A data de edição NO NOTION (frontmatter `notion_editado`). 30/11/2026,
+  /// 14:08: a cópia do esquema 3 reescreveu as 165 notas enquanto ela lia, e
+  /// a hora do arquivo dizia que todas tinham mudado. Mudou é o Notion mudar.
+  editado(nome) {
     try {
-      return fs.statSync(path.join(this.raiz, nome + ".md")).mtimeMs;
+      const texto = fs.readFileSync(path.join(this.raiz, nome + ".md"), "utf8").slice(0, 600);
+      return (texto.match(/^notion_editado:\s*(\S+)/m) || [])[1] || "";
     } catch {
-      return 0;
+      return "";
     }
   }
 
-  /// Lida e não mudou desde então?
+  /// { em, editado } (o formato antigo era só o número).
+  registro(nome) {
+    const r = this.lidas[nome];
+    return typeof r === "number" ? { em: r, editado: "" } : r || null;
+  }
+
+  /// Lida, e o Notion não mudou a página desde então?
   jaLida(nome) {
-    const quando = this.lidas[nome];
-    return !!quando && this.alterada(nome) <= quando;
+    const r = this.registro(nome);
+    return !!r && (!r.editado || r.editado === this.editado(nome));
   }
 
   /// Onde a leitura está: páginas (as pastas não contam), lidas e a próxima.
@@ -88,9 +98,9 @@ class FilaDoNotion {
   /// Ela abriu `nome`. Devolve o que acrescentar ao resultado da leitura.
   registrar(nome) {
     const item = this.ordem().find((i) => i.nome === nome);
-    const antes = this.lidas[nome];
-    const relida = !!antes && Date.now() - antes < RELIDA_MS && this.alterada(nome) <= antes;
-    this.lidas[nome] = Date.now();
+    const antes = this.registro(nome)?.em;
+    const relida = !!antes && Date.now() - antes < RELIDA_MS && this.jaLida(nome);
+    this.lidas[nome] = { em: Date.now(), editado: this.editado(nome) };
     this.salvar();
     if (!relida && !item?.base) this.semAnotar++;
     const leitura = this.estado();

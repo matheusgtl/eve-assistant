@@ -185,6 +185,18 @@ function limparLink(bruto) {
 /// Ela escreve essa seção no conteúdo E manda `relacionado` — saíam duas
 /// seções iguais no fim da nota. Agora a seção é uma só, e quem a escreve é o
 /// anotar, juntando as duas fontes.
+/// O texto de uma página do Notion copiada sem o que a cópia acrescenta
+/// (título, "Copiada do Notion", seção Anotações) e sem links e listas de
+/// páginas: o que sobra é o que ele escreveu. Página que é só índice fica vazia.
+function textoProprio(corpo) {
+  return String(corpo || "")
+    .split(/^## Anotações/m)[0]
+    .replace(/^#\s.*$|^\*Copiada do Notion.*$|🗂.*$|📄.*$|^- \*\*.*$/gm, "")
+    .replace(/\[\[[^\]]*\]\]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 /// A nota que já existe mais as linhas do texto novo que ela ainda não tem.
 /// Nada sai: é a saída da trava de perda quando o texto é da MESMA nota
 /// (29/11/2026). Compara linha a linha sem acento, marcador nem pontuação;
@@ -568,11 +580,17 @@ class Memoria {
       }
       if (!lida) continue;
       const { limpo, forte, fraco } = lida;
+      // 30/11/2026: "o que eu fiz em junho" abria a página "Junho - 26" do
+      // Notion, que só tem um link, e não a linha do tempo dele. Página do
+      // Notion que é só índice (links, sem texto) não entra.
+      const notion = item.nome.startsWith("notion/paginas/");
+      if (notion && textoProprio(limpo).length < 40) continue;
       let pontos = 0;
       for (const r of raizes) pontos += forte.has(r) ? 3 : fraco.has(r) ? 1 : 0;
-      pontuadas.push({ nome: item.nome, pontos, conteudo: limpo });
+      pontuadas.push({ nome: item.nome, pontos, conteudo: limpo, notion });
     }
-    pontuadas.sort((a, b) => b.pontos - a.pontos);
+    // Empate: a nota de fatos dele (já resumida) antes da página crua do Notion.
+    pontuadas.sort((a, b) => b.pontos - a.pontos || a.notion - b.notion);
     let escolhidas = pontuadas.filter((p) => p.pontos >= 3).slice(0, maximo);
     if (!escolhidas.length && anteriores.length) {
       escolhidas = pontuadas.filter((p) => anteriores.includes(p.nome)).slice(0, maximo);
@@ -594,8 +612,6 @@ class Memoria {
     return saida;
   }
 
-  /// Lê um documento. Aceita o nome com ou sem pasta e com ou sem .md, porque
-  /// o modelo vai errar isso — e errar aqui não pode virar "não encontrei".
   /// A fila de leitura do Notion copiado (filaDoNotion.js), uma por cofre.
   filaDoNotion() {
     if (!this._fila || this._fila.raiz !== this.pasta) this._fila = new FilaDoNotion(this.pasta);
@@ -614,6 +630,8 @@ class Memoria {
     return { ...r, conteudo, ...extra, aviso: [r.aviso, extra.aviso].filter(Boolean).join(" ") || undefined };
   }
 
+  /// Lê um documento. Aceita o nome com ou sem pasta e com ou sem .md, porque
+  /// o modelo vai errar isso — e errar aqui não pode virar "não encontrei".
   async lerDocumento(nome) {
     const pedido = (nome || "").trim().replace(/\.md$/, "");
     if (!pedido) return { erro: "diga qual documento" };
@@ -768,7 +786,13 @@ class Memoria {
       const comuns = new Set([...contagem].filter(([, n]) => minhas.length >= 3 && n / minhas.length >= 0.4).map(([r]) => r));
       const consulta = raizesDe(`${quando || ""} ${titulo || ""} ${nome}`).filter((r) => !comuns.has(r)).join(" ");
       const parecidas = await this.relevantes(consulta, { maximo: 3, orcamento: 4000, soIndice: true });
-      const parecida = parecidas.find((p) => /^(fatos|processos|aprendizados)\//.test(p.nome));
+      // 30/11/2026, 14:10: "notion-pessoas" e "notion-estudos" recusadas por
+      // parecer "notion-hobbies-e-gostos". Nota de uma SÉRIE (o mesmo começo
+      // em 2 ou mais notas, como notion-*) com outro nome é outro assunto.
+      const primeiro = (n) => path.basename(n).split("-")[0];
+      const serie = (n) => minhas.filter((i) => primeiro(i.nome) === primeiro(n)).length >= 2;
+      const irma = (p) => primeiro(p.nome) === primeiro(slug) && path.basename(p.nome) !== slug && serie(p.nome);
+      const parecida = parecidas.find((p) => /^(fatos|processos|aprendizados)\//.test(p.nome) && !irma(p));
       if (parecida && parecida.pontos >= 5) {
         this.recusadaPorParecida = slug;
         return {

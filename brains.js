@@ -501,7 +501,15 @@ const MESMO_ERRO_MAXIMO = 2;
 // "base-1db6edae" seguidos, ele apertou "Continua" e ela começou pela MESMA
 // chamada, três vezes. `jaFalharam` traz o que falhou no pedido que o freio
 // parou: repetir isso no pedido seguinte já volta recusado, na primeira vez.
-function guardaDeRepeticao(executar = runTool, { jaFalharam = null } = {}) {
+// 30/11/2026, 14:10: duas anotar_memoria com o mesmo "já existe nota parecida"
+// e a guarda de "mesmo erro" recusou TODA anotar_memoria seguinte, de outras
+// notas: sete notas que ela achou que gravou ficaram fora do cofre, e a recusa
+// nem aparecia no log. Nas ferramentas da memória o erro é da NOTA, não da
+// ferramenta: a conta é por nome de nota.
+const ERRO_POR_NOTA = new Set(["anotar_memoria", "consultar_memoria"]);
+const chaveDoErro = (nome, args) => (ERRO_POR_NOTA.has(nome) ? `${nome}:${String(args?.nome || "").trim().toLowerCase()}` : nome);
+
+function guardaDeRepeticao(executar = runTool, { jaFalharam = null, onRecusa = () => {} } = {}) {
   const falhadas = new Map(); // assinatura → erro, do que falhou e não deu certo depois
   const vezes = new Map();
   const buscas = []; // as queries já feitas NESTA resposta
@@ -521,6 +529,7 @@ function guardaDeRepeticao(executar = runTool, { jaFalharam = null } = {}) {
         })
       : await rodarComGuarda(nome, args);
     const erro = erroDaSaida(saida);
+    if (/"repetida":true/.test(saida)) onRecusa(nome, String(erro || "").slice(0, 160));
     if (erro || /"repetida":true/.test(saida)) {
       conta.falhas++;
       conta.seguidas++; // falhas SEGUIDAS: o modo tarefa para quando ela anda em círculos
@@ -530,7 +539,7 @@ function guardaDeRepeticao(executar = runTool, { jaFalharam = null } = {}) {
       falhadas.delete(chave);
     }
     if (erro) {
-      const k = `${nome}\u0000${erro}`;
+      const k = `${chaveDoErro(nome, args)}\u0000${erro}`;
       erros.set(k, (erros.get(k) || 0) + 1);
     }
     return saida;
@@ -540,7 +549,7 @@ function guardaDeRepeticao(executar = runTool, { jaFalharam = null } = {}) {
 
   async function rodarComGuarda(nome, args) {
     const igual = [...erros.entries()].find(
-      ([k, n]) => n >= MESMO_ERRO_MAXIMO && k.startsWith(nome + "\u0000")
+      ([k, n]) => n >= MESMO_ERRO_MAXIMO && k.startsWith(chaveDoErro(nome, args) + "\u0000")
     );
     if (igual) {
       const erro = igual[0].split("\u0000")[1];
@@ -1734,7 +1743,7 @@ class GeminiBrain {
     let rodar;
     const travadasAntes = this.travadas;
     this.travadas = null; // só passa adiante se ESTE pedido também parar no freio
-    ({ rodar, onTool } = escolha.embrulhar(guardaDeRepeticao(undefined, { jaFalharam: travadasAntes }), onTool));
+    ({ rodar, onTool } = escolha.embrulhar(guardaDeRepeticao(undefined, { jaFalharam: travadasAntes, onRecusa: (n, e) => onDebug?.(`${n} recusada pela guarda: ${e}`) }), onTool));
     let parada = null;
 
     const prazo = prazoDoPedido(passos);
@@ -2255,7 +2264,7 @@ class OpenAIBrain {
     let rodar;
     const travadasAntes = this.travadas;
     this.travadas = null; // só passa adiante se ESTE pedido também parar no freio
-    ({ rodar, onTool } = escolha.embrulhar(guardaDeRepeticao(undefined, { jaFalharam: travadasAntes }), onTool));
+    ({ rodar, onTool } = escolha.embrulhar(guardaDeRepeticao(undefined, { jaFalharam: travadasAntes, onRecusa: (n, e) => onDebug?.(`${n} recusada pela guarda: ${e}`) }), onTool));
     let parada = null;
 
     const prazo = prazoDoPedido(passos);
@@ -2399,7 +2408,7 @@ class ClaudeBrain {
     let rodar;
     const travadasAntes = this.travadas;
     this.travadas = null; // só passa adiante se ESTE pedido também parar no freio
-    ({ rodar, onTool } = escolha.embrulhar(guardaDeRepeticao(undefined, { jaFalharam: travadasAntes }), onTool));
+    ({ rodar, onTool } = escolha.embrulhar(guardaDeRepeticao(undefined, { jaFalharam: travadasAntes, onRecusa: (n, e) => onDebug?.(`${n} recusada pela guarda: ${e}`) }), onTool));
     let parada = null;
 
     const prazo = prazoDoPedido(passos);
