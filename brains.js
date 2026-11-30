@@ -60,6 +60,7 @@ function escolhaDoPedido(ferramentas, { onDebug, onMaisFerramentas, jaUsadas = [
         return rodar(nome, args);
       };
       rodarE.resumo = rodar.resumo;
+      rodarE.falhadas = rodar.falhadas;
       // mais_ferramentas não é ação: não aparece na tela, no log de ferramentas nem na honestidade.
       const onToolE = (nome, args) => {
         if (nome !== MAIS_FERRAMENTAS) onTool?.(nome, args);
@@ -268,8 +269,8 @@ function montarSystemPrompt({
       "destrói sem volta e mensagem para outra pessoa. Nesses dois casos a ferramenta devolve " +
       "needs_confirmation: diga o risco em uma frase e pare (a tela mostra Sim/Não). Só depois " +
       "do sim dele repita a MESMA chamada com confirmed=true. Sem o sim, não procure outro caminho.",
-    "- Pergunta de escolha ou oferta de próximo passo: última linha [opções: Sim, cria; Não precisa] " +
-      "(2 ou 3 rótulos curtos, o recomendado primeiro). Vira botões e não é lida."
+    "- Pergunta ou próximo passo: última linha [opções: Lê as bases; Para aqui], 2 ou 3 rótulos " +
+      "desta pergunta, o melhor primeiro. Vira botões. Tarefa feita: só o resultado."
   );
 
   partes.push(
@@ -496,7 +497,12 @@ function erroDaSaida(saida) {
 /// não via. Duas falhas iguais bastam para saber que a terceira também falha.
 const MESMO_ERRO_MAXIMO = 2;
 
-function guardaDeRepeticao(executar = runTool) {
+// 29/11/2026, 22:53 a 23:01: o freio parou o pedido em 6 notion
+// "base-1db6edae" seguidos, ele apertou "Continua" e ela começou pela MESMA
+// chamada, três vezes. `jaFalharam` traz o que falhou no pedido que o freio
+// parou: repetir isso no pedido seguinte já volta recusado, na primeira vez.
+function guardaDeRepeticao(executar = runTool, { jaFalharam = null } = {}) {
+  const falhadas = new Map(); // assinatura → erro, do que falhou e não deu certo depois
   const vezes = new Map();
   const buscas = []; // as queries já feitas NESTA resposta
   const erros = new Map(); // `${nome}\0${erro}` → quantas vezes
@@ -504,13 +510,24 @@ function guardaDeRepeticao(executar = runTool) {
 
   async function rodar(nome, args) {
     conta.passos++;
-    const saida = await rodarComGuarda(nome, args);
+    const chave = `${nome}\u0000${JSON.stringify(args ?? {})}`;
+    const antes = jaFalharam?.get(chave);
+    const saida = antes
+      ? JSON.stringify({
+          error:
+            `Isto (${nome} com estes argumentos) já falhou no pedido anterior: "${String(antes).slice(0, 140)}". ` +
+            "Não repita. Faça outra coisa que avance a tarefa, ou termine e conte o que conseguiu.",
+          repetida: true,
+        })
+      : await rodarComGuarda(nome, args);
     const erro = erroDaSaida(saida);
     if (erro || /"repetida":true/.test(saida)) {
       conta.falhas++;
       conta.seguidas++; // falhas SEGUIDAS: o modo tarefa para quando ela anda em círculos
+      falhadas.set(chave, erro || "repetida");
     } else {
       conta.seguidas = 0;
+      falhadas.delete(chave);
     }
     if (erro) {
       const k = `${nome}\u0000${erro}`;
@@ -519,6 +536,7 @@ function guardaDeRepeticao(executar = runTool) {
     return saida;
   }
   rodar.resumo = () => ({ ...conta });
+  rodar.falhadas = () => new Map(falhadas);
 
   async function rodarComGuarda(nome, args) {
     const igual = [...erros.entries()].find(
@@ -619,9 +637,11 @@ function encolherNoTurno(mensagens, formato) {
 /// O recado quando os passos acabam. 27/11/2026, 23:12 e 28/11, 02:44: cinco
 /// vezes "Executei vários passos e ainda não terminei", sem dizer o quê — ele
 /// apertava "Continua" sem saber se algo andou.
-function recadoDoLimite(rodar) {
+function recadoDoLimite(rodar, info = {}) {
   const { passos, falhas } = rodar?.resumo?.() || { passos: MAX_TURNS, falhas: 0 };
   const deram = falhas ? ` (${falhas} deram erro)` : "";
+  if (info.final) return `Fiz ${passos} passos${deram} e travei de novo no mesmo ponto, então parei por aqui.`;
+  if (info.travou) return `Fiz ${passos} passos${deram} e travei: as últimas tentativas falharam. Posso tentar por outro caminho.`;
   return `Fiz ${passos} passos${deram} e ainda não terminei. Quer que eu continue de onde parei?`;
 }
 
@@ -635,7 +655,39 @@ const NOTA_DO_LIMITE =
   "(Nota interna: acabaram os passos deste pedido. Não chame ferramenta. Responda a ele, falando " +
   "COM ele, em segunda pessoa (você), como sempre. Em poucas frases, diga o que você JÁ conseguiu, " +
   "com o que encontrou, e o que falta. Você parou no meio: não diga que leu, viu ou fez \"tudo\". " +
-  "Termine perguntando se ele quer que você continue de onde parou.)";
+  "Termine com [opções: ...] trazendo 2 ou 3 próximos passos DESTA tarefa, com o nome do que falta " +
+  "(ex.: [opções: Lê as 20 bases que faltam; Anota o que já li; Para aqui]), o recomendado primeiro.)";
+
+// 29/11/2026, 22:48 a 23:01: o freio de falhas seguidas parou o pedido, a
+// nota pedia "pergunte se ele quer continuar", ele apertava "Continua" e ela
+// batia na mesma parede, quatro vezes. Parada por falha não oferece o mesmo
+// caminho; a segunda parada seguida pela mesma razão ENCERRA a tarefa.
+const NOTA_DO_TRAVAMENTO =
+  "(Nota interna: você parou porque várias ferramentas seguidas falharam ou repetiam a mesma chamada. " +
+  "Não chame ferramenta. Fale COM ele (você). Em poucas frases: o que você JÁ conseguiu, onde travou " +
+  "e o erro. Não ofereça repetir o mesmo caminho. Termine com [opções: ...] com 2 ou 3 caminhos " +
+  "DIFERENTES para esta tarefa ou para encerrar, o recomendado primeiro.)";
+const NOTA_DO_FIM =
+  "(Nota interna: você travou de novo no mesmo ponto, então a tarefa termina aqui. Não chame " +
+  "ferramenta. Fale COM ele (você). Conte o que conseguiu e o que não deu, com o motivo, e encerre: " +
+  "não pergunte se continua e não escreva [opções].)";
+
+/// A nota do fim dos passos, conforme o motivo da parada.
+function notaDoLimite(info = {}) {
+  if (info.final) return NOTA_DO_FIM;
+  if (info.travou) return NOTA_DO_TRAVAMENTO;
+  return NOTA_DO_LIMITE;
+}
+
+/// O que o freio deixa para o pedido seguinte do mesmo cérebro: parou por
+/// falha, as chamadas que falharam viram recusa imediata; e se o pedido
+/// anterior também tinha travado, esta parada é o fim.
+function depoisDoFreio(cerebro, antes, motivo, rodar) {
+  const travou = !!motivo && /seguidas/.test(motivo);
+  const info = { motivo: motivo || "passos", travou, final: travou && !!antes };
+  cerebro.travadas = travou && rodar.falhadas ? rodar.falhadas() : null;
+  return info;
+}
 
 // Quanto de conversa anterior viaja em cada pedido.
 //
@@ -1680,7 +1732,10 @@ class GeminiBrain {
     this.contents = podarHistorico(this.contents, FORMATO_GEMINI, tetoDe("gemini"));
     const escolha = escolhaDoPedido(ferramentas, { onDebug, onMaisFerramentas, jaUsadas: FORMATO_GEMINI.nomesUsados(this.contents) });
     let rodar;
-    ({ rodar, onTool } = escolha.embrulhar(guardaDeRepeticao(), onTool));
+    const travadasAntes = this.travadas;
+    this.travadas = null; // só passa adiante se ESTE pedido também parar no freio
+    ({ rodar, onTool } = escolha.embrulhar(guardaDeRepeticao(undefined, { jaFalharam: travadasAntes }), onTool));
+    let parada = null;
 
     const prazo = prazoDoPedido(passos);
     for (let turn = 0; turn < prazo.limite; turn++) {
@@ -1737,15 +1792,16 @@ class GeminiBrain {
         answers.push({ functionResponse: { name: call.name, response: parsed } });
       }
       this.contents.push({ role: "user", parts: answers });
-      const motivo = prazo.parar(rodar);
-      if (motivo) {
-        onDebug?.(`parou antes do limite: ${motivo}`);
+      parada = prazo.parar(rodar);
+      if (parada) {
+        onDebug?.(`parou antes do limite: ${parada}`);
         break;
       }
     }
 
-    onLimite?.();
-    onSay(recadoDoLimite(rodar));
+    const info = depoisDoFreio(this, travadasAntes, parada, rodar);
+    onLimite?.(info);
+    onSay(recadoDoLimite(rodar, info));
   }
 }
 
@@ -2197,7 +2253,10 @@ class OpenAIBrain {
     this.messages = podarHistorico(this.messages, FORMATO_OPENAI, tetoDe(this.provider, !this.semFerramentas));
     const escolha = escolhaDoPedido(ferramentas, { onDebug, onMaisFerramentas, jaUsadas: FORMATO_OPENAI.nomesUsados(this.messages) });
     let rodar;
-    ({ rodar, onTool } = escolha.embrulhar(guardaDeRepeticao(), onTool));
+    const travadasAntes = this.travadas;
+    this.travadas = null; // só passa adiante se ESTE pedido também parar no freio
+    ({ rodar, onTool } = escolha.embrulhar(guardaDeRepeticao(undefined, { jaFalharam: travadasAntes }), onTool));
+    let parada = null;
 
     const prazo = prazoDoPedido(passos);
     for (let turn = 0; turn < prazo.limite; turn++) {
@@ -2243,9 +2302,9 @@ class OpenAIBrain {
         const saida = await rodar(chamada.name, args);
         this.messages.push({ role: "tool", tool_call_id: chamada.id, content: saida });
       }
-      const motivo = prazo.parar(rodar);
-      if (motivo) {
-        onDebug?.(`parou antes do limite: ${motivo}`);
+      parada = prazo.parar(rodar);
+      if (parada) {
+        onDebug?.(`parou antes do limite: ${parada}`);
         break;
       }
     }
@@ -2253,8 +2312,10 @@ class OpenAIBrain {
     // Sem passos: um último pedido, sem ferramenta (tool_choice "none"), para
     // ela dizer o que conseguiu. Se o provedor recusar ou ela insistir em
     // chamar ferramenta, fica o recado com a conta dos passos.
-    onLimite?.();
-    this.messages.push({ role: "user", content: NOTA_DO_LIMITE });
+    const info = depoisDoFreio(this, travadasAntes, parada, rodar);
+    onLimite?.(info);
+    const nota = notaDoLimite(info);
+    this.messages.push({ role: "user", content: nota });
     let contou = false;
     try {
       if (!this.semFerramentas) {
@@ -2278,9 +2339,9 @@ class OpenAIBrain {
     } catch (err) {
       onDebug?.(`resumo do fim dos passos falhou (${err.message})`);
     }
-    const i = this.messages.findIndex((m) => m.content === NOTA_DO_LIMITE);
+    const i = this.messages.findIndex((m) => m.content === nota);
     if (i >= 0) this.messages.splice(i, 1);
-    if (!contou) onSay(recadoDoLimite(rodar));
+    if (!contou) onSay(recadoDoLimite(rodar, info));
   }
 }
 
@@ -2336,7 +2397,10 @@ class ClaudeBrain {
     this.messages = podarHistorico(this.messages, FORMATO_CLAUDE, tetoDe("anthropic"));
     const escolha = escolhaDoPedido(ferramentas, { onDebug, onMaisFerramentas, jaUsadas: FORMATO_CLAUDE.nomesUsados(this.messages) });
     let rodar;
-    ({ rodar, onTool } = escolha.embrulhar(guardaDeRepeticao(), onTool));
+    const travadasAntes = this.travadas;
+    this.travadas = null; // só passa adiante se ESTE pedido também parar no freio
+    ({ rodar, onTool } = escolha.embrulhar(guardaDeRepeticao(undefined, { jaFalharam: travadasAntes }), onTool));
+    let parada = null;
 
     const prazo = prazoDoPedido(passos);
     for (let turn = 0; turn < prazo.limite; turn++) {
@@ -2367,15 +2431,16 @@ class ClaudeBrain {
         results.push({ type: "tool_result", tool_use_id: call.id, content: output });
       }
       this.messages.push({ role: "user", content: results });
-      const motivo = prazo.parar(rodar);
-      if (motivo) {
-        onDebug?.(`parou antes do limite: ${motivo}`);
+      parada = prazo.parar(rodar);
+      if (parada) {
+        onDebug?.(`parou antes do limite: ${parada}`);
         break;
       }
     }
 
-    onLimite?.();
-    onSay(recadoDoLimite(rodar));
+    const info = depoisDoFreio(this, travadasAntes, parada, rodar);
+    onLimite?.(info);
+    onSay(recadoDoLimite(rodar, info));
   }
 }
 
@@ -3039,6 +3104,9 @@ module.exports = {
   RESULTADO_ANTIGO,
   semSegredosNoPrompt,
   NOTA_DO_LIMITE,
+  NOTA_DO_TRAVAMENTO,
+  NOTA_DO_FIM,
+  notaDoLimite,
   PASSOS_TAREFA,
   FALHAS_SEGUIDAS_MAX,
   prazoDoPedido,

@@ -164,6 +164,17 @@ Num pedido longo o histórico de DENTRO do pedido também encolhe: os resultados
 
 **Junto, do mesmo log:** a guarda de "nota parecida" recusava as notas por assunto da skill ("notion-estudos" parecia "notion-hobbies-e-gostos") porque todo `quando:` diz "ele **perguntar** sobre... de **Matheus**"; palavra que está no `quando` de 40%+ das notas não conta mais. Página do Notion pedida com nome errado (o antigo, ou inventado pelo padrão) é procurada pelo pedaço do id e pelo título. E a ferramenta `notion` aceita o id no campo da busca e lê do cofre a página já copiada, sem ir ao Notion.
 
+**Andando em círculos (29/11/2026, 22:43 a 23:01).** No segundo teste do `/conhecer-matheus` ela leu bem, mas travou em quatro voltas, e cada uma tem agora uma saída em código:
+
+| Volta no log | O que o código faz agora |
+| --- | --- |
+| `anotar_memoria` de `fatos/notion-rotina` recusado sete vezes ("seria SUBSTITUÍDA": ficavam 40 a 49% do texto). Ela gravou cópias soltas no home e pediu para apagá-las | O texto da MESMA nota é **juntado**: tudo o que a nota dizia fica e as linhas novas entram no fim (`juntarNotas` no `memoria.js`), com `.bak`. Só o outro assunto (menos de 25% em comum) continua recusado |
+| `display dialog` para perguntar se podia apagar, 30 s travado cada | `applescript` recusa janela de pergunta: pergunta é no chat, com `[opções]`. `rm` de arquivo continua pedindo o sim, e aponta o `trash_file` (Lixo, sem pedir) |
+| "Vou ler base-1db6edae... já consultei." 70 vezes em 12 s | 8 frases repetidas seguidas cortam o pedido, e ela avisa que se enrolou (`REPETIDAS_PARA_CORTAR` no `main.js`) |
+| `notion` com o nome da NOTA (`base-1db6edae`) na busca, e cada "Continua" começava pela mesma chamada | Nome de nota do cofre na busca abre a nota. O que falhou no pedido parado pelo freio volta recusado de cara no pedido seguinte; a **segunda parada seguida pelo freio encerra a tarefa**, sem botão de continuar (`depoisDoFreio` no `brains.js`) |
+
+Também: `nome: "fatos/x"` sem `pasta` ia para `processos/fatos-x`; a pasta do nome agora vale.
+
 ## Contexto de cada conversa
 
 **Resultado de ferramenta antigo encolhe (29/11/2026).** Ele sentiu que "conversamos pouco e ela já perdeu o contexto". O log mostrou por quê: dois pedidos com 29 leituras de tela pelo navegador, de até 12 mil caracteres cada, guardadas inteiras no histórico. Só o último pedido passava dos 100 mil caracteres do teto, e a poda, que corta pelo começo, jogou fora tudo o que vocês tinham dito. Agora, a cada pergunta nova, o resultado de cada ferramenta dos pedidos ANTERIORES fica com os primeiros 1.500 caracteres (url, título, o que voltou) e uma marca de encurtado; o pedido em andamento fica inteiro. Vale para as três APIs (`encolherAntigos` no `brains.js`) e para toda ferramenta, não só o navegador: uma busca antiga também ocupava 4 mil caracteres para sempre. A leitura de tela do navegador também caiu de 12 para 6 mil caracteres.
@@ -553,6 +564,7 @@ Quando a resposta depende de você, aparecem botões embaixo da fala dela. Clica
 
 - **Confirmação** (`Sim, pode` / `Não`): quando uma trava pede o seu sim. **O sim é registrado pelo código, não pelo modelo**: `confirmed=true` só vale se a sua fala seguinte for um sim para aquela mesma chamada, e vale uma vez. Antes, o modelo podia preencher `confirmed=true` sozinho, e o log de 25/11 mostra isso (`trash_file … confirmed="true"` na primeira chamada). Mudar de assunto descarta o pedido, e outro comando ou destinatário precisa de outro sim.
 - **Escolha** (o que ela oferecer): ela termina a pergunta com `[opções: Sim, cria; Não precisa]`. Essa linha sai da tela e da voz e vira botões, com o recomendado primeiro. Das 75 respostas salvas até 25/11, 15 terminavam em pergunta, e em 12 você respondeu outra coisa: a oferta se perdia.
+- **As opções são dela (29/11/2026):** "deixe ela alterar as opções conforme for necessário para a tarefa do momento". Os botões padrão do código (`Continua` / `Pode parar`, `Tenta outro caminho`) cedem às `[opções]` que ela escrever. No fim dos passos, a nota pede 2 ou 3 próximos passos daquela tarefa, com o nome do que falta ("Lê as 20 bases que faltam; Anota o que já li; Para aqui"). O pedido de sim só troca de rótulos se o primeiro dela for um sim e algum for um não, porque quem aprova é o código lendo a sua fala (`opcoesDela` em `escolhas.js`). Tarefa terminada não tem botão.
 
 A lógica está em `escolhas.js`, e `test/escolhas.test.js` confere inclusive a marca chegando em pedaços, como a voz de conversa manda.
 

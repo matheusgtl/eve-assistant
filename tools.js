@@ -800,7 +800,14 @@ async function osascript(script) {
 
 const executors = {
   async run_command({ command, confirmed }) {
-    if (isDangerous(command) && !confirmed) return pedirConfirmacao(command);
+    if (isDangerous(command) && !confirmed) {
+      // 29/11/2026, 22:44: rm de cópias que ela mesma tinha feito, quatro
+      // pedidos de sim seguidos. Arquivo solto vai para o Lixo sem pedir.
+      if (/^\s*rm\s+(?!-[a-z]*[rR])[^;&|`$()]+$/.test(command)) {
+        return { ...pedirConfirmacao(command), dica: "Para tirar arquivo da pasta dele, use trash_file: vai para o Lixo, sem pedir o sim." };
+      }
+      return pedirConfirmacao(command);
+    }
     const perde = sobrescreveArquivo(command);
     if (perde && !confirmed) return pedirConfirmacao(`apagar o conteúdo de ${perde} com >`);
     try {
@@ -835,6 +842,15 @@ const executors = {
   },
 
   async applescript({ script, confirmed }) {
+    // 29/11/2026, 22:44 a 22:49: cinco "display dialog" para perguntar se podia
+    // apagar um arquivo; cada um travou 30 s numa janela que ele não viu.
+    if (/\bdisplay\s+(dialog|alert)\b|\bchoose\s+(from\s+list|file|folder)\b/i.test(String(script || ""))) {
+      return {
+        error:
+          "Não abra janela de pergunta: ela trava e ele não vê. Para perguntar, escreva a pergunta na " +
+          "resposta e termine com [opções: ...]; os botões aparecem no chat.",
+      };
+    }
     if (isDangerous(script) && !confirmed) return pedirConfirmacao("esse AppleScript");
     try {
       const r = await osascript(script);
@@ -1282,6 +1298,16 @@ const executors = {
       if (!id && consulta && idDeNotion(consulta) && !/\s/.test(String(consulta).trim())) {
         id = consulta;
         consulta = undefined;
+      }
+      // 29/11/2026, 22:52 a 23:01: "base-1db6edae" (o nome da NOTA no cofre)
+      // como busca no Notion, dezenas de vezes: o Notion não acha nada por
+      // esse nome. Nome de nota do cofre abre a nota.
+      const comoNota = String(consulta || "").trim().replace(/\.md$/, "").replace(/^\[\[|\]\]$/g, "");
+      if (!id && ctx.memoria && /^(?:notion\/paginas\/)?[\p{L}\d-]*?-?(?=[0-9a-f]*\d)[0-9a-f]{4,8}$/iu.test(comoNota)) {
+        const nota = comoNota.startsWith("notion/") ? comoNota : `notion/paginas/${comoNota}`;
+        const r = await ctx.memoria.consultar(nota);
+        if (!r?.erro) return { fonte: "cofre", nota: r.nome || nota, texto: r.conteudo, aviso: r.aviso };
+        return { error: r.erro, parecidas: r.parecidas };
       }
       // Uma página só e já copiada no cofre (notionCofre.js): lê de lá, na
       // hora, sem ir ao Notion.

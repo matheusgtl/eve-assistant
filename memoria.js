@@ -184,6 +184,44 @@ function limparLink(bruto) {
 /// Ela escreve essa seção no conteúdo E manda `relacionado` — saíam duas
 /// seções iguais no fim da nota. Agora a seção é uma só, e quem a escreve é o
 /// anotar, juntando as duas fontes.
+/// A nota que já existe mais as linhas do texto novo que ela ainda não tem.
+/// Nada sai: é a saída da trava de perda quando o texto é da MESMA nota
+/// (29/11/2026). Compara linha a linha sem acento, marcador nem pontuação;
+/// o título do texto novo e a seção Relacionado dele ficam de fora (os links
+/// são juntados depois, no anotar). Devolve { texto, novas }.
+function juntarNotas(anterior, novo) {
+  const chave = (l) =>
+    l.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/^[\s>*+-]+|^\d+[.)]\s*/g, "").replace(/[^\w\s]/g, " ").replace(/\s+/g, " ").trim();
+  const velho = lerFrontmatter(anterior).corpo.trim();
+  const ja = new Set(velho.split("\n").map(chave).filter(Boolean));
+  const { corpo: novoSemLinks } = extrairRelacionado(normalizarConteudo(novo));
+  const blocos = []; // [{ titulo, linhas }]
+  let atual = { titulo: null, linhas: [] };
+  for (const linha of novoSemLinks.split("\n")) {
+    if (/^#\s/.test(linha)) continue; // o título é o da nota que já existe
+    if (/^#{2,6}\s/.test(linha)) {
+      blocos.push(atual);
+      atual = { titulo: linha, linhas: [] };
+      continue;
+    }
+    const k = chave(linha);
+    if (k && !ja.has(k)) {
+      atual.linhas.push(linha);
+      ja.add(k);
+    }
+  }
+  blocos.push(atual);
+  const novas = blocos.reduce((n, b) => n + b.linhas.length, 0);
+  if (!novas) return { texto: velho, novas: 0 };
+  const hoje = new Date().toISOString().slice(0, 10);
+  const partes = [];
+  for (const b of blocos) {
+    if (!b.linhas.length) continue;
+    partes.push(b.titulo || (partes.length ? "" : `## Acrescentado em ${hoje}`), ...b.linhas, "");
+  }
+  return { texto: `${velho}\n\n${partes.join("\n").replace(/\n{3,}/g, "\n\n").trim()}`, novas };
+}
+
 function extrairRelacionado(corpo) {
   const m = corpo.match(/(^|\n)#{2,3}\s+Relacionad[oa]s?\s*\n([\s\S]*?)(?=\n#{1,3}\s|$)/i);
   if (!m) return { corpo, links: [] };
@@ -449,8 +487,10 @@ class Memoria {
     } catch {
       return [];
     }
-    const pedaco = (pedido.match(/(?:^|-)([0-9a-f]{8})$/i) || [])[1]?.toLowerCase();
-    const titulo = apelido(pedido.replace(/(?:^|-)[0-9a-f]{8}$/i, ""));
+    // O pedaço pode vir cortado ("base-c97f", 29/11 22:46): de 4 a 8, com um
+    // número pelo menos (senão "cafe" seria id).
+    const pedaco = (pedido.match(/(?:^|-)((?=[0-9a-f]*\d)[0-9a-f]{4,8})$/i) || [])[1]?.toLowerCase();
+    const titulo = apelido(pedaco ? pedido.slice(0, -pedaco.length).replace(/-$/, "") : pedido);
     const porId = [];
     const porTitulo = [];
     for (const f of arquivos) {
@@ -640,8 +680,14 @@ class Memoria {
   /// Agora: um H1, humano; o slug não repete a pasta; e a nota pode apontar
   /// para outras com [[link]], que é o que faz o cofre virar um cofre em vez de
   /// quinze arquivos soltos.
-  async anotar({ nome, titulo, quando, conteudo, pasta = "processos", relacionado } = {}) {
+  async anotar({ nome, titulo, quando, conteudo, pasta, relacionado } = {}) {
     if (!nome?.trim()) return { erro: "a nota precisa de nome" };
+    // 29/11/2026, 22:49: nome "fatos/notion-rotina" sem `pasta` virou
+    // processos/fatos-notion-rotina. A pasta no nome vale quando a chamada
+    // não diz outra.
+    const pastaNoNome = String(nome).trim().match(/^(fatos|processos|aprendizados)\//i);
+    if (!pasta && pastaNoNome) pasta = pastaNoNome[1].toLowerCase();
+    pasta = pasta || "processos";
     if (!conteudo?.trim()) return { erro: "a nota precisa de conteúdo" };
 
     // Antes de qualquer medida: o texto limpo. A guarda de perda compara
@@ -718,6 +764,7 @@ class Memoria {
     this.recusadaPorParecida = null;
 
     let anterior = null;
+    let juntou = 0; // linhas novas que o código juntou à nota (ver juntarNotas)
     if (fs.existsSync(caminho)) {
       anterior = await fsp.readFile(caminho, "utf8");
       const vaiVirar = conteudo.trim().length;
@@ -730,8 +777,23 @@ class Memoria {
       const velhas = [...palavrasDe(anterior.replace(/^---[\s\S]*?---\n/, ""))];
       const novas = palavrasDe(conteudo);
       const ficam = velhas.filter((w) => novas.has(w)).length / (velhas.length || 1);
-      const encolhe = era > 500 && vaiVirar < era * 0.5; // a trava de baixo explica esse caso
-      if (!encolhe && era > 200 && velhas.length >= 15 && ficam < 0.5) {
+      const encolhe = era > 500 && vaiVirar < era * 0.5;
+      // 29/11/2026, 22:43 a 22:49: sete recusas seguidas de "fatos/notion-rotina"
+      // (40% a 49% do texto ficavam), e ela foi gravar cópias soltas no home
+      // e pedir para apagá-las. Recusar o texto da MESMA nota só fazia ela
+      // andar em círculos. Agora o código junta: tudo o que a nota dizia
+      // fica, e o que é novo entra no fim. Só o outro assunto (quase nada em
+      // comum) continua recusado, como em 10/11.
+      const outroAssunto = !encolhe && era > 200 && velhas.length >= 15 && ficam < 0.25;
+      if ((encolhe || (era > 200 && velhas.length >= 15 && ficam < 0.5)) && !outroAssunto) {
+        const juntado = juntarNotas(anterior, conteudo);
+        if (!juntado.novas) {
+          return { ok: true, igual: true, nome: arquivo.replace(/\.md$/, ""), aviso: "a nota já dizia tudo isso: nada mudou." };
+        }
+        conteudo = juntado.texto;
+        juntou = juntado.novas;
+      }
+      if (outroAssunto) {
         return {
           erro:
             `a nota "${arquivo}" seria SUBSTITUÍDA: só ${Math.round(ficam * 100)}% do que ela diz continua no texto novo. ` +
@@ -740,7 +802,7 @@ class Memoria {
           conteudo_atual: anterior,
         };
       }
-      if (era > 500 && vaiVirar < era * 0.5) {
+      if (!juntou && era > 500 && vaiVirar < era * 0.5) {
         return {
           erro:
             `a nota "${arquivo}" tem ${era} caracteres e você mandou ${vaiVirar}: isso APAGA ` +
@@ -806,6 +868,9 @@ class Memoria {
       titulo: cabeca,
       backup: backup ? path.basename(backup) : undefined,
       ligada_a: ligadas.length ? ligadas : undefined,
+      juntou: juntou
+        ? `o texto novo apagaria parte da nota, então juntei: ficou tudo o que ela dizia, mais ${juntou} linha(s) nova(s) no fim. Não precisa gravar de novo.`
+        : undefined,
       ligacao_de_volta: devolvidas.length ? devolvidas : undefined,
       links_sem_nota: semNota.length
         ? `${[...new Set(semNota)].join(", ")}: não existe nota com esse nome, então não liguei. ` +

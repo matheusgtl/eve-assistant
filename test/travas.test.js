@@ -32,6 +32,15 @@ const chamar = async (nome, args) => JSON.parse(await runTool(nome, args));
     // AppleScript não é desvio para o terminal.
     semVolta(await chamar("applescript", { script: `do shell script "rm -rf ${pasta}"` }), "applescript");
 
+    // 29/11/2026, 22:44: ela abria "display dialog" para perguntar se podia
+    // apagar, e cada janela travava 30 s sem ele ver. Pergunta é no chat.
+    const janela = await chamar("applescript", { script: 'display dialog "Posso apagar?" buttons {"Não", "Sim"}' });
+    assert.match(janela.error || "", /\[opções/, "janela de pergunta é recusada e aponta os botões do chat");
+    // rm simples continua esperando o sim, mas aponta o Lixo (que não pede).
+    const rmSimples = await chamar("run_command", { command: `rm ${vivo}` });
+    semVolta(rmSimples, "rm de um arquivo");
+    assert.match(rmSimples.dica || "", /trash_file/, "o pedido de sim do rm aponta o trash_file");
+
     // Lixo fora da pasta dele (caminho que não existe: nada a apagar se a trava falhar).
     semVolta(await chamar("trash_file", { filepath: "/nao-existe-eve/teste" }), "lixo fora da pasta");
 

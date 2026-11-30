@@ -102,7 +102,39 @@ servidor.listen(0, async () => {
     assert.ok(pedidos.length <= FALHAS_SEGUIDAS_MAX + 2, `parou depois de ${FALHAS_SEGUIDAS_MAX} falhas seguidas (foram ${pedidos.length} pedidos)`);
     assert.ok(debug.some((m) => /seguidas deram erro/.test(m)), "o log diz por que parou");
 
-    console.log(`✓ tarefa: pedido normal para em 16; tarefa vai até o fim (30 de uma vez); ${FALHAS_SEGUIDAS_MAX} falhas seguidas param; resultados velhos encolhem no meio`);
+    // ------------------------------------------------ 4. "Continua" depois do freio
+    // 29/11/2026, 22:53 a 23:01: o freio parou em 6 "base-1db6edae" seguidos,
+    // ele apertou "Continua" e ela recomeçou pela MESMA chamada, três vezes.
+    const cerebro = novo();
+    const infos = [];
+    const comInfo = opcoes({ passos: PASSOS_TAREFA, onLimite: (i) => infos.push(i) });
+    ferramenta = { name: "read_file", arguments: JSON.stringify({ filepath: path.join(pasta, "nao-existe.txt") }) };
+    chamadasAntesDeResponder = 50;
+    pedidos.length = 0;
+    await cerebro.ask("lê tudo", comInfo);
+    assert.ok(infos[0]?.travou && !infos[0].final, `a primeira parada é travamento: ${JSON.stringify(infos[0])}`);
+    const notaTravou = pedidos.at(-1).messages.at(-1).content;
+    assert.match(notaTravou, /caminhos DIFERENTES/, "o resumo não oferece o mesmo caminho");
+    assert.match(notaTravou, /\[opções/, "e pede as opções dela");
+    pedidos.length = 0;
+    chamadasAntesDeResponder = 50;
+    debug.length = 0;
+    await cerebro.ask("Continua", comInfo);
+    assert.ok(infos[1]?.final, `a segunda parada seguida encerra a tarefa: ${JSON.stringify(infos[1])}`);
+    const comFerramenta = pedidos.filter((p) => p.tool_choice !== "none");
+    assert.ok(comFerramenta.length <= FALHAS_SEGUIDAS_MAX + 1, `a repetida já volta recusada (foram ${comFerramenta.length} pedidos)`);
+    const recusa = comFerramenta[1].messages.filter((m) => m.role === "tool").at(-1).content;
+    assert.match(recusa, /já falhou no pedido anterior/, "a chamada que falhou antes é recusada de cara");
+    const notaFim = pedidos.at(-1).messages.at(-1).content;
+    assert.match(notaFim, /a tarefa termina aqui/, "e o resumo encerra");
+    assert.match(notaFim, /não escreva \[opções\]/);
+    // Depois de um pedido que terminou bem, nada fica travado.
+    chamadasAntesDeResponder = 0;
+    infos.length = 0;
+    await cerebro.ask("oi", comInfo);
+    assert.strictEqual(cerebro.travadas, null, "pedido normal limpa as recusas");
+
+    console.log(`✓ tarefa: pedido normal para em 16; tarefa vai até o fim (30 de uma vez); ${FALHAS_SEGUIDAS_MAX} falhas seguidas param; resultados velhos encolhem no meio; "Continua" depois do freio não repete o que falhou e a segunda parada encerra`);
   } catch (err) {
     console.error("✗", err);
     process.exitCode = 1;

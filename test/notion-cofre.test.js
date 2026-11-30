@@ -186,6 +186,14 @@ servidor.listen(0, async () => {
     const pelaUrl = JSON.parse(await runTool("notion", { id: `https://www.notion.so/Meus-dias-${id(0).replace(/-/g, "")}` }));
     assert.strictEqual(pelaUrl.fonte, "cofre", "link também lê do cofre");
     assert.match(t.instrucao, /Não leia as páginas uma por uma/);
+    // 29/11/2026, 22:52 a 23:01: o NOME DA NOTA do cofre ("base-1db6edae")
+    // como busca no Notion, dezenas de vezes, sem achar nada. Abre a nota.
+    configurar({ memoria });
+    const pelaNota = JSON.parse(await runTool("notion", { consulta: dias.replace(/\.md$/, "") }));
+    assert.strictEqual(pelaNota.fonte, "cofre", `nome de nota na busca abre a nota: ${JSON.stringify(pelaNota).slice(0, 200)}`);
+    assert.match(pelaNota.texto || "", /Midnight Racers/);
+    assert.strictEqual(leituras.length, 0, "e não foi ao Notion");
+
 
     // ------------------------------------------------ 5. honestidade no limite
     const { Honestidade } = require("../honestidade.js");

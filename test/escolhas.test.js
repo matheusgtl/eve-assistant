@@ -121,4 +121,18 @@ for (const t of ["", "R", "qual o saldo?", "manda pro João depois", "para o Jo�
   assert.match(resto, /Sim/);
 }
 
+// --- As opções dela trocam os botões padrão (29/11/2026) ---
+{
+  const { opcoesDela } = require("../escolhas.js");
+  const padrao = { opcoes: ["Continua", "Pode parar"], tipo: "oferta", padrao: true };
+  const dela = ["Lê as 20 bases que faltam", "Anota o que já li", "Para aqui"];
+  assert.deepStrictEqual(opcoesDela(padrao, dela), { opcoes: dela, tipo: "oferta" }, "Continua/Pode parar cede às dela");
+  assert.deepStrictEqual(opcoesDela(null, dela).opcoes, dela);
+  const primeiraDela = { opcoes: ["Sim, cria", "Não precisa"], tipo: "oferta" };
+  assert.strictEqual(opcoesDela(primeiraDela, dela), primeiraDela, "a primeira marca dela na resposta fica");
+  const sim = { opcoes: ["Sim, pode", "Não"], tipo: "confirmacao" };
+  assert.deepStrictEqual(opcoesDela(sim, ["Sim, apaga os dois", "Não, deixa"]).opcoes, ["Sim, apaga os dois", "Não, deixa"], "pedido de sim aceita rótulos dela de sim e não");
+  assert.strictEqual(opcoesDela(sim, ["Lê as bases", "Para aqui"]), sim, "mas sem um sim e um não, o pedido de sim fica Sim/Não");
+}
+
 console.log("✓ escolhas: o sim é dele (dito, escrito ou clicado), e [opções] vira botão sem ir para a voz");

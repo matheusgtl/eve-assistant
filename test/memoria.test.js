@@ -183,36 +183,55 @@ const chamar = async (nome, args) => JSON.parse(await ferramentas.runTool(nome, 
     const criada = await mem.anotar({ nome: "hortencia", quando: "falar da Hortência", conteudo: grande, pasta: "fatos" });
     assert.ok(criada.ok, "a nota grande precisa ser criada");
 
-    // O acréscimo sozinho é recusado, e a recusa TRAZ o conteúdo atual: sem
-    // isso ela precisaria de outra rodada só para descobrir o que apagaria.
-    const recusa = await mem.anotar({
+    // O acréscimo sozinho não apaga nada. Até 29/11/2026 ele era recusado (com
+    // o conteúdo atual na recusa), e às 22:43 a recusa repetida fez ela gravar
+    // cópias soltas no home e pedir para apagá-las, sete vezes. Agora o
+    // código JUNTA: tudo o que a nota dizia fica, e o acréscimo entra no fim.
+    const acrescimo = await mem.anotar({
       nome: "hortencia",
       quando: "falar da Hortência",
       conteudo: "# Atualização\n\n- Agora são amigos desde agosto.",
       pasta: "fatos",
     });
-    assert.ok(recusa.erro, "gravar um pedaço por cima tinha de ser recusado");
-    assert.match(recusa.erro, /APAGA/, "a recusa precisa dizer o que aconteceria");
-    // A saída tem de estar escrita, e com a ferramenta nomeada: em 02/11 a
-    // recusa dizia o problema e não a saída, e ela desviou para o write_file —
-    // que escreveu numa pasta fantasma no home.
-    assert.match(recusa.erro, /chame anotar_memoria DE NOVO/, "e o que fazer");
-    assert.match(recusa.erro, /não use write_file/, "e o que NÃO fazer");
-    assert.ok(recusa.conteudo_atual, "a recusa precisa devolver o conteúdo atual");
-    assert.match(recusa.conteudo_atual, /Premiações/, "o conteúdo inteiro, para ela juntar");
-
-    // O arquivo continua intacto: recusa não grava nada.
+    assert.ok(acrescimo.ok, `o acréscimo sozinho entra, juntado: ${acrescimo.erro}`);
+    assert.match(acrescimo.juntou || "", /juntei/, "e a resposta diz que juntou, para ela não gravar de novo");
     const noDisco = fs.readFileSync(path.join(cofre, "fatos", "hortencia.md"), "utf8");
-    assert.match(noDisco, /Premiações/, "a nota não pode ter sido tocada");
+    assert.match(noDisco, /Premiações/, "nada do que a nota dizia some");
+    assert.match(noDisco, /primeiro lugar na olimpíada/);
+    assert.match(noDisco, /amigos desde agosto/, "o acréscimo entra");
+    assert.match(noDisco, /^# Hortência Barbosa Leote$/m, "o título continua o da nota");
+    assert.ok(!/^# Atualização$/m.test(noDisco), "o título do pedaço não vira um segundo título");
+    assert.ok(fs.existsSync(path.join(cofre, "fatos", "hortencia.md.bak")), "e o .bak guarda a versão de antes");
 
-    // Com o texto completo mais o acréscimo, passa.
-    const junto = await mem.anotar({
+    // Mandar de novo o que a nota já diz não muda nada (nem duplica).
+    const repetido = await mem.anotar({
       nome: "hortencia",
       quando: "falar da Hortência",
-      conteudo: grande + "\n\n## Atualização\n\n- Agora são amigos desde agosto.",
+      conteudo: "# Hortência\n\n- Agora são amigos desde agosto!",
       pasta: "fatos",
     });
-    assert.ok(junto.ok, "o texto completo com o acréscimo tem de passar");
+    assert.ok(repetido.ok && repetido.igual, "nada novo: nada muda");
+    const contagem = fs.readFileSync(path.join(cofre, "fatos", "hortencia.md"), "utf8").match(/amigos desde agosto/g).length;
+    assert.strictEqual(contagem, 1, "a linha não entra duas vezes");
+
+    // Reescrita que perde metade do que a nota dizia (o caso das 22:43, de
+    // 40% a 49%): junta também, sem perder nada.
+    const reescritaMetade = await mem.anotar({
+      nome: "hortencia",
+      quando: "falar da Hortência",
+      conteudo: "# Hortência\n\n## Formação\n- Medicina, UEL\n## Contato\n- email e telefone\n## Novo\n- Mora em Londrina\n" + "y".repeat(500),
+      pasta: "fatos",
+    });
+    assert.ok(reescritaMetade.ok, `reescrita da mesma nota passa juntando: ${reescritaMetade.erro}`);
+    const depois = fs.readFileSync(path.join(cofre, "fatos", "hortencia.md"), "utf8");
+    assert.match(depois, /Intercâmbio no Chile/, "o que o texto novo esqueceu continua lá");
+    assert.match(depois, /## Novo\n- Mora em Londrina/, "a seção nova entra com o título dela");
+
+    // 29/11/2026, 22:49: nome "fatos/notion-rotina" sem pasta foi parar em
+    // processos/fatos-notion-rotina. A pasta do nome vale.
+    const comPastaNoNome = await mem.anotar({ nome: "fatos/rotina-dele", quando: "ele perguntar da rotina", conteudo: "# Rotina\n\nAcorda cedo." });
+    assert.strictEqual(comPastaNoNome.nome, "fatos/rotina-dele", `a pasta do nome vale: ${comPastaNoNome.nome}`);
+    assert.ok(!fs.existsSync(path.join(cofre, "processos", "fatos-rotina-dele.md")));
 
     // 10/11: o app Midnight Racers foi escrito POR CIMA da nota do grupo —
     // texto maior, então a trava do tamanho não viu. Esta vê o que some.

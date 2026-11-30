@@ -28,7 +28,8 @@ const {
   velocidadeValida,
 } = require("./tts.js");
 const ferramentas = require("./tools.js");
-const { ROTULOS_CONFIRMACAO, filtroDeOpcoes } = require("./escolhas.js");
+const { ROTULOS_CONFIRMACAO, filtroDeOpcoes, opcoesDela } = require("./escolhas.js");
+const REPETIDAS_PARA_CORTAR = 8;
 const registro = require("./registro.js");
 const { temSegredo, redigir, servicoDe } = require("./segredos.js");
 // O turno em andamento (para o log fechar o bloco) e os botões que a resposta
@@ -1467,12 +1468,22 @@ async function turnoDoAgente(s, { userText, textoParaAgente, canal, ferramentasD
   const ditasNesteTurno = new Set();
 
   // `[opções: A | B]` sai da fala e da tela e vira botões (escolhas.js).
+  // 29/11/2026: "deixe ela alterar as opções conforme for necessário para a
+  // tarefa do momento/pergunta, em vez de sim ou não, pode continuar ou não".
+  // A regra é opcoesDela (escolhas.js). Tarefa encerrada pelo freio
+  // (fimDaTarefa) não deixa botão nenhum.
+  let fimDaTarefa = false;
   const opcoesDaFala = filtroDeOpcoes(
     (texto) => falar(texto),
     (opcoes) => {
-      if (!s.escolhas) s.escolhas = { opcoes, tipo: "oferta" };
+      if (!fimDaTarefa) s.escolhas = opcoesDela(s.escolhas, opcoes);
     }
   );
+  // 29/11/2026, 22:49:56: "Vou ler base-1db6edae... já consultei." 70 vezes em
+  // 12 s. A frase repetida já não saía, mas a geração seguia até o teto. Oito
+  // repetidas seguidas: o código corta o pedido e encerra a resposta.
+  let repetidasSeguidas = 0;
+  let lacoCortado = false;
 
   // AVISO DE DEMORA (26/11/2026). Às 17:03 a nvidia ficou 14,8 s sem mandar
   // uma palavra (partida a frio do plano grátis; o prazo dela é 45 s antes da
@@ -1505,8 +1516,14 @@ async function turnoDoAgente(s, { userText, textoParaAgente, canal, ferramentasD
         const normal = normalFrase(texto);
         if (normal.length >= 12 && ditasNesteTurno.has(normal)) {
           log("frase repetida descartada:", JSON.stringify(String(texto).trim().slice(0, 60)));
+          if (++repetidasSeguidas >= REPETIDAS_PARA_CORTAR && !lacoCortado) {
+            lacoCortado = true;
+            log(`laço de texto: ${repetidasSeguidas} frases repetidas seguidas; cortando o pedido`);
+            brain?.cancelar?.();
+          }
           return;
         }
+        repetidasSeguidas = 0;
         if (normal) ditasNesteTurno.add(normal);
         if (FECHO_PRONTO.test(String(texto).trim())) {
           log("fecho pronto descartado:", JSON.stringify(String(texto).trim().slice(0, 60)));
@@ -1518,8 +1535,8 @@ async function turnoDoAgente(s, { userText, textoParaAgente, canal, ferramentasD
           return;
         }
         ultimaFalaTeveConteudo = true;
-        if (!s.escolhas && PERGUNTA_CONTINUAR.test(String(texto).trim())) {
-          s.escolhas = { opcoes: ["Continua", "Pode parar"], tipo: "oferta" };
+        if (!s.escolhas && !fimDaTarefa && PERGUNTA_CONTINUAR.test(String(texto).trim())) {
+          s.escolhas = { opcoes: ["Continua", "Pode parar"], tipo: "oferta", padrao: true };
         }
         turno.falou(texto);
         respostaDoTurno += " " + texto;
@@ -1542,9 +1559,22 @@ async function turnoDoAgente(s, { userText, textoParaAgente, canal, ferramentasD
       onSay: (texto) => opcoesDaFala.say(texto),
       // 28/11/2026: no fim dos passos ela agora RESUME o que fez (brains.js),
       // e o texto muda a cada vez; os botões vêm deste sinal, não da frase.
-      onLimite: () => {
+      // 29/11/2026: o motivo da parada decide os botões. Passos acabaram:
+      // Continua (ou as opções dela). Travou: outro caminho. Travou de novo:
+      // a tarefa acabou, sem botão nenhum para não voltar à mesma parede.
+      onLimite: (info = {}) => {
         s.honestidade.noLimite(); // "li tudo" depois de parar no meio é corrigido (honestidade.js)
-        if (!s.escolhas) s.escolhas = { opcoes: ["Continua", "Pode parar"], tipo: "oferta" };
+        if (info.final) {
+          fimDaTarefa = true;
+          s.modoTarefa = false;
+          if (s.escolhas?.tipo !== "confirmacao") s.escolhas = null;
+          log("tarefa encerrada: travou duas vezes seguidas no mesmo ponto");
+          return;
+        }
+        if (!s.escolhas) {
+          const opcoes = info.travou ? ["Tenta outro caminho", "Pode parar"] : ["Continua", "Pode parar"];
+          s.escolhas = { opcoes, tipo: "oferta", padrao: true };
+        }
       },
       // O log não registrava ferramenta nenhuma, e por isso não dava para
       // saber, lendo depois, se ela tinha AGIDO ou só conversado. Era o buraco
@@ -1606,29 +1636,39 @@ async function turnoDoAgente(s, { userText, textoParaAgente, canal, ferramentasD
     clearTimeout(avisoDeDemora);
     // Cancelado pelo usuário (Esc, ou ele voltou a falar): não é erro, não tem
     // o que explicar nem o que dizer em voz alta.
-    if (err?.cancelado) {
-      log("pedido cancelado pelo usuário");
-      log(turno.fim("cancelado", brain?.provedorAtivo));
-      sendDaConversa("ev:notice", { message: "cancelado." });
+    if (err?.cancelado && lacoCortado) {
+      // Corte do laço de texto (acima): não é erro nem cancelamento dele. A
+      // resposta termina com o que ela já tinha dito, mais um aviso honesto.
+      const aviso = "Me enrolei repetindo a mesma frase, então parei aqui.";
+      anotar("eve", aviso);
+      sendDaConversa("ev:message", { quem: "eve", texto: aviso });
+      speak(aviso);
+      if (!s.escolhas || s.escolhas.padrao) s.escolhas = { opcoes: ["Tenta outro caminho", "Pode parar"], tipo: "oferta", padrao: true };
+    } else {
+      if (err?.cancelado) {
+        log("pedido cancelado pelo usuário");
+        log(turno.fim("cancelado", brain?.provedorAtivo));
+        sendDaConversa("ev:notice", { message: "cancelado." });
+        setEstado("idle");
+        return;
+      }
+      log("erro da API:", err.status || "", err.message || String(err));
+      log(turno.fim(`erro: ${err.status || ""} ${err.message || err}`, brain?.provedorAtivo));
+      if (agentes && brain) {
+        agentes.registrar({
+          provedor: brain.provedorAtivo || brain.provider || loadConfig().provider,
+          erro: err.message || String(err),
+        });
+        enviarAgentes();
+      }
+      const { tela, voz } = explicarErro(err);
+      // Em segundo plano, o erro fica escrito na conversa dele para ele ver ao voltar.
+      if (!naTela(s)) anotar("eve", `⚠️ ${tela}`);
+      sendDaConversa("ev:error", { message: tela });
+      speak(voz);
       setEstado("idle");
       return;
     }
-    log("erro da API:", err.status || "", err.message || String(err));
-    log(turno.fim(`erro: ${err.status || ""} ${err.message || err}`, brain?.provedorAtivo));
-    if (agentes && brain) {
-      agentes.registrar({
-        provedor: brain.provedorAtivo || brain.provider || loadConfig().provider,
-        erro: err.message || String(err),
-      });
-      enviarAgentes();
-    }
-    const { tela, voz } = explicarErro(err);
-    // Em segundo plano, o erro fica escrito na conversa dele para ele ver ao voltar.
-    if (!naTela(s)) anotar("eve", `⚠️ ${tela}`);
-    sendDaConversa("ev:error", { message: tela });
-    speak(voz);
-    setEstado("idle");
-    return;
   }
   clearTimeout(avisoDeDemora);
   // Solta o que o filtro ainda segurava (uma marca que nunca fechou vira texto).

@@ -189,7 +189,24 @@ function filtroDeOpcoes(onSay, onOpcoes) {
   };
 }
 
+/// As opções que ELA escreveu ([opções: ...]) contra os botões que já estão
+/// esperando a resposta. 29/11/2026: "deixe ela alterar as opções conforme for
+/// necessário para a tarefa do momento/pergunta, em vez de sim ou não, pode
+/// continuar ou não". Botão padrão do código (`padrao`) cede às dela. Pedido
+/// de sim só cede se o primeiro rótulo dela for um sim e algum for um não:
+/// quem decide se a fala dele aprova é lerResposta, e "Lê as bases" não aprova
+/// nada. Devolve os botões que ficam.
+function opcoesDela(atual, opcoes) {
+  if (!opcoes?.length) return atual;
+  if (!atual || atual.padrao) return { opcoes, tipo: "oferta" };
+  if (atual.tipo === "confirmacao" && lerResposta(opcoes[0]) === "sim" && opcoes.some((o) => lerResposta(o) === "nao")) {
+    return { opcoes, tipo: "confirmacao" };
+  }
+  return atual;
+}
+
 module.exports = {
+  opcoesDela,
   ROTULOS_CONFIRMACAO,
   lerResposta,
   assinatura,
