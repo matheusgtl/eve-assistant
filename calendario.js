@@ -136,6 +136,19 @@ function listar({ de, ate, busca } = {}, agora) {
 
 const calendarios = () => rodar(["calendarios"]);
 
+/// Os eventos das próximas `horas`, para a rede (sentidos.js). `--sem-pedir`:
+/// sem acesso já dado, o helper desiste em vez de abrir a janela do macOS.
+/// Hora local "2026-11-30T15:04" (o helper lê no fuso do Mac; sem milissegundos).
+function isoLocal(d) {
+  const z = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`;
+}
+
+function proximos(horas = 2, agora = new Date()) {
+  const ate = new Date(agora.getTime() + horas * 3_600_000);
+  return rodar(["listar", "--de", isoLocal(agora), "--ate", isoLocal(ate), "--max", "20", "--sem-pedir"]);
+}
+
 /// Um lembrete no app LEMBRETES do macOS — não o lembrete interno dela.
 ///
 /// A diferença, outra vez, porque ela já confundiu duas vezes: o lembrete
@@ -169,6 +182,6 @@ const apagar = (id) =>
   id ? rodar(["apagar", "--id", String(id)]) : Promise.reject(new Error("falta o id do evento"));
 
 module.exports = {
-  criar, listar, calendarios, apagar, caminhoDoHelper,
+  criar, listar, calendarios, apagar, caminhoDoHelper, proximos, isoLocal,
   criarLembreteApp, listarLembretesApp, listasDeLembretes, apagarLembreteApp,
 };

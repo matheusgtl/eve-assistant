@@ -99,6 +99,16 @@ const chamadas = () =>
   assert.strictEqual(negado.codigo, "sem_permissao", "o código precisa chegar a quem chama");
   assert.match(negado.message, /Ajustes do Sistema/, "e a mensagem precisa dizer o que fazer");
 
+  // ------------- 3b. a rede olha a agenda sem nunca pedir permissão (30/11/2026)
+  process.env.EV_CAL_BIN = helperFalso({ total: 0, eventos: [] });
+  delete require.cache[require.resolve("../calendario.js")];
+  const calRede = require("../calendario.js");
+  await calRede.proximos(2, new Date(2026, 10, 30, 23, 5));
+  const daRede = chamadas().at(-1);
+  assert.match(daRede, /^listar --de 2026-11-30T23:05 --ate 2026-12-01T01:05 /, "hora local, sem milissegundos: o helper lê assim");
+  assert.match(daRede, /--sem-pedir/, "a rede nunca pode abrir a janela de permissão sozinha");
+  assert.strictEqual(calRede.isoLocal(new Date(2026, 0, 2, 3, 4)), "2026-01-02T03:04");
+
   // ------------------------------------------- 4. helper ausente é dito
   process.env.EV_CAL_BIN = path.join(pasta, "não-existe");
   delete require.cache[require.resolve("../calendario.js")];

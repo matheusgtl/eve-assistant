@@ -473,7 +473,7 @@ Skills e conversas salvas **não entram no índice da memória**, que tem orçam
 
 ## A rede neural: quando ela fala sem você chamar
 
-Desde 26/11/2026 a Sexta-Feira tem uma **rede neural pulsada** própria (`rede.js`), adaptada do [Pestinha](https://github.com/mille-okws/pestinha) (`core/nervous_system.py`). A máquina é a mesma de lá: neurônios de integração e disparo com vazamento (LIF), ruído de membrana, adaptação de limiar, inibição lateral entre motores, habituação dos receptores e aprendizado por recompensa de três fatores. O desenho é outro: lá a rede decide o que um bichinho de tela sente; aqui ela decide **quando a assistente fala com você por conta própria**. São 334 neurônios e ~8.700 sinapses, rodando em JavaScript no processo principal, sem internet e sem gastar token (custa poucos milissegundos por segundo).
+Desde 26/11/2026 a Sexta-Feira tem uma **rede neural pulsada** própria (`rede.js`), adaptada do [Pestinha](https://github.com/mille-okws/pestinha) (`core/nervous_system.py`). A máquina é a mesma de lá: neurônios de integração e disparo com vazamento (LIF), ruído de membrana, adaptação de limiar, inibição lateral entre motores, habituação dos receptores e aprendizado por recompensa de três fatores. O desenho é outro: lá a rede decide o que um bichinho de tela sente; aqui ela decide **quando a assistente fala com você por conta própria**. Eram 334 neurônios e ~8.700 sinapses; desde 30/11/2026 são 378 e ~11.200 (ver "A rede ganhou agenda e disco"), rodando em JavaScript no processo principal, sem internet e sem gastar token (custa poucos milissegundos por segundo).
 
 **Ela não pensa nem escreve.** Isso continua com os modelos (`brains.js`). A rede só sente e quer; quem escreve a mensagem é um modelo de frase com os números verdadeiros, e quem deixa sair são travas em código.
 
@@ -506,6 +506,20 @@ No painel da direita, o cartão da rede vem logo abaixo do contexto da conversa,
 ### A rede cresce com o que aprende
 
 Quando uma associação aprendida fica forte (metade do teto), nasce uma **assembleia**: 6 neurônios novos entre aquele sentido e aquela iniciativa — excitatória se você gostou, inibitória se dispensou. A `Mente` reconstrói a rede com eles e devolve o que ela já sabia (aprendido e habituação). Na esfera, neurônio novo nasce com um anel verde. Teto de 24 assembleias. Ficam salvas em `rede.json`; assembleia inválida no arquivo é descartada.
+
+### A rede ganhou agenda e disco (30/11/2026)
+
+Pergunta dele: "existe alguma forma da rede neural aumentar?". Ela já crescia com o uso (assembleias), mas ainda não tinha crescido nenhuma vez: a ligação mais forte, atividade → cumprimentar, estava em 0,027 para um limiar de 0,04. Ele escolheu os dois caminhos: deixar crescer com o uso (responder e agradecer as iniciativas) e **dar a ela sentidos e decisões novos**, com fato de verdade por trás de cada um. Não foi aumentar neurônio à toa: neurônio sem nada para sentir fica parado.
+
+| Peça | O que é | De onde vem o fato |
+| --- | --- | --- |
+| Sentido `COMPROMISSO` | acende a 20 min de um evento com hora e fica cheio a 5 min (não habitua) | Calendário, a cada 5 min, `ev-cal listar --sem-pedir`: sem acesso já dado, o helper desiste em vez de abrir a janela do macOS, e ela para de olhar até reabrir |
+| Sentido `DISCO` | acende com menos de 15 GB livres, cheio com 5 GB | `df` do volume de dados (`sistema.disco()`), a cada 10 min |
+| Interneurônio `PRESSA` | hora marcada chegando: acende "atenta", segura o papo | `COMPROMISSO` |
+| Iniciativa `AGENDA` | "Daqui a 8 minutos você tem “…” (às 15h10)." | evento com hora entre 2 e 20 min; **cada evento uma vez só** (os ids ficam salvos) |
+| Iniciativa `ESPACO` | "O disco está com só 7 GB livres. Quer que eu procure o que dá para apagar?" | 10 GB livres ou menos; uma vez por dia; só oferece: apagar continua com o sim dele |
+
+A agenda é a única iniciativa que **não espera o intervalo geral** (10 min): "falou há pouco" não adia reunião. As travas de respeito valem igual: nada em chamada, com ele longe ou logo depois de conversarem. Tudo entrou no **fim** das listas de `rede.js`, para o sorteio das ligações antigas não mudar, e o `rede.json` salvo carrega sem perder o aprendido (canal novo começa sem habituação). `test/mente.test.js` tem os cenários novos (agenda vence até com saudade; longe ou conversando, quieta) e `TRAVAS.md` ganhou os números.
 
 ### Tudo anotado no cérebro
 

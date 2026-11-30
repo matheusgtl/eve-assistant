@@ -43,7 +43,7 @@ const sistema = require("./sistema.js");
 const { Mente } = require("./iniciativa.js");
 const { Pensamento } = require("./pensamento.js");
 const { CerebroRede } = require("./cerebroRede.js");
-const { appDaFrente } = require("./sentidos.js");
+const { appDaFrente, proximoCompromisso } = require("./sentidos.js");
 const { Lembretes, formatar: formatarQuando } = require("./lembretes.js");
 const { Memoria } = require("./memoria.js");
 const { Skills, PASTA: PASTA_SKILLS } = require("./skills.js");
@@ -2359,7 +2359,10 @@ function estadoParaTela() {
 // ---------------------------------------------------------------------------
 let mente = null;
 let menteTimer = null;
-let menteLeitura = { app: null, appEm: 0, bateria: null, bateriaEm: 0, salvoEm: 0 };
+let menteLeitura = {
+  app: null, appEm: 0, bateria: null, bateriaEm: 0, salvoEm: 0,
+  agenda: null, agendaEm: 0, agendaDesligada: false, disco: null, discoEm: 0,
+};
 const redePath = () => path.join(app.getPath("userData"), "rede.json");
 
 function salvarMente() {
@@ -2410,10 +2413,31 @@ async function tiqueDaMente() {
     menteLeitura.bateriaEm = agora;
     sistema.bateria().then((b) => (menteLeitura.bateria = b)).catch(() => {});
   }
+  // 30/11/2026: a agenda a cada 5 min e o disco a cada 10. Sem acesso ao
+  // Calendário (ou sem o helper), ela para de olhar até reabrir: nunca pede.
+  if (calendario && !menteLeitura.agendaDesligada && agora - menteLeitura.agendaEm > 5 * 60_000) {
+    menteLeitura.agendaEm = agora;
+    calendario.proximos(2)
+      .then((r) => (menteLeitura.agenda = proximoCompromisso(r.eventos)))
+      .catch((err) => {
+        menteLeitura.agenda = null;
+        if (err.semHelper || err.codigo === "sem_permissao") {
+          menteLeitura.agendaDesligada = true;
+          log("rede: sem agenda (" + err.message + ")");
+        }
+      });
+  }
+  if (agora - menteLeitura.discoEm > 10 * 60_000) {
+    menteLeitura.discoEm = agora;
+    sistema.disco().then((d) => (menteLeitura.disco = d)).catch(() => {});
+  }
   const cfg = loadConfig();
   try {
     const decisao = mente.tique(
-      { idleS: powerMonitor.getSystemIdleTime(), app: menteLeitura.app, bateria: menteLeitura.bateria },
+      {
+        idleS: powerMonitor.getSystemIdleTime(), app: menteLeitura.app, bateria: menteLeitura.bateria,
+        agenda: menteLeitura.agenda, disco: menteLeitura.disco,
+      },
       {
         ligada: cfg.iniciativa !== false,
         ocupada: estadoAtual !== "idle",

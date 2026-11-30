@@ -49,6 +49,10 @@ const SENSORIAL = {
   // interocepção (necessidades de iniciativa.js/sentidos.js; não habituam)
   CANSACO:   [6, 40, 0, 1, "horas seguidas no computador"],
   SAUDADE:   [6, 40, 0, 1, "muito tempo sem vocês conversarem"],
+  // 30/11/2026, "a rede pode aumentar?": sentidos novos com fato de verdade
+  // por trás (Calendário e df), no fim para não mudar o sorteio da rede antiga.
+  COMPROMISSO: [6, 60, 0, 1, "um compromisso da agenda está chegando (não habitua)"],
+  DISCO:     [6, 40, 0.0002, 1800, "o disco está quase cheio"],
 };
 
 // ============================================================
@@ -64,6 +68,7 @@ const INTER = [
   ["RECEIO", "exc", 12, 400, 0.01, 4.0],
   ["RESPEITO", "inh", 14, 60, 0, 1.0], // não interromper: foco, conversa, ausência
   ["INIB", "inh", 20, 10, 0, 1.0],
+  ["PRESSA", "exc", 12, 150, 0.01, 2.0], // 30/11/2026: hora marcada chegando
 ];
 
 // ============================================================
@@ -83,16 +88,18 @@ const MOTORES = [
   ["SAUDAR", 10, 40, 0.03, 3.0], //   cumprimentar quando você volta
   ["AVISAR", 10, 50, 0.03, 4.0], //   avisar do Mac (bateria)
   ["PAPO", 10, 80, 0.02, 5.0], //     puxar conversa depois de muito tempo
+  ["AGENDA", 10, 40, 0.03, 3.0], //   avisar do compromisso que está chegando
+  ["ESPACO", 10, 80, 0.02, 5.0], //   avisar que o disco está enchendo
 ];
-const DECISOES = new Set(["PAUSA", "DORMIR", "SAUDAR", "AVISAR", "PAPO"]);
+const DECISOES = new Set(["PAUSA", "DORMIR", "SAUDAR", "AVISAR", "PAPO", "AGENDA", "ESPACO"]);
 
 const ROTULOS = {
   ATENTA: "atenta", CONCENTRADA: "concentrada", ANIMADA: "animada", SERENA: "serena",
   PREOCUPADA: "preocupada", SAUDOSA_M: "com saudade",
   PAUSA: "sugerir pausa", DORMIR: "mandar dormir", SAUDAR: "cumprimentar",
-  AVISAR: "avisar do Mac", PAPO: "puxar conversa",
+  AVISAR: "avisar do Mac", PAPO: "puxar conversa", AGENDA: "avisar da agenda", ESPACO: "avisar do disco",
   ALERTA: "alerta", FOCO: "foco", CUIDADO: "cuidado", CURIOSA: "curiosidade",
-  SAUDOSA: "saudade", CALMA: "calma", RECEIO: "receio", RESPEITO: "respeito", INIB: "inibição",
+  SAUDOSA: "saudade", CALMA: "calma", RECEIO: "receio", RESPEITO: "respeito", INIB: "inibição", PRESSA: "pressa",
 };
 
 // ============================================================
@@ -186,6 +193,26 @@ const CONEXOES = [
   ["CONVERSA", "PAUSA", -0.25, 0.6],
   ["CONVERSA", "PAPO", -0.45, 0.6],
   ["CONVERSA", "DORMIR", -0.15, 0.6],
+
+  // 30/11/2026: agenda e disco. No fim da lista: o sorteio das ligações
+  // antigas continua o mesmo.
+  ["COMPROMISSO", "PRESSA", 0.14, 0.6],
+  ["COMPROMISSO", "ALERTA", 0.05, 0.6],
+  ["PRESSA", "ATENTA", 0.30, 0.6],
+  ["PRESSA", "AGENDA", 0.40, 0.6],
+  ["COMPROMISSO", "AGENDA", 0.25, 0.6],
+  ["PRESSA", "PAPO", -0.30, 0.6], //      com hora marcada não puxa assunto
+  ["PRESSA", "CALMA", -0.04, 0.5],
+  ["RESPEITO", "AGENDA", -0.06, 0.6], //  a agenda interrompe mais que o resto
+  ["AUSENCIA", "AGENDA", -0.90, 0.6],
+  ["AUSENCIA", "PRESSA", -0.12, 0.6], // longe: a pressa nem chega a acender
+  ["DISCO", "ALERTA", 0.04, 0.6],
+  ["DISCO", "ESPACO", 0.45, 0.6],
+  ["FOCO", "ESPACO", -0.10, 0.6], //      programando: o disco espera
+  ["RESPEITO", "ESPACO", -0.25, 0.6],
+  ["RECEIO", "ESPACO", -0.25, 0.6],
+  ["AUSENCIA", "ESPACO", -0.45, 0.6],
+  ["CONVERSA", "ESPACO", -0.25, 0.6],
 ];
 
 // Aprendizado: o que estava acontecendo quando ela tomou a iniciativa passa a

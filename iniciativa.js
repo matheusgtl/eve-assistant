@@ -9,8 +9,13 @@
 //      verdade, "dormir" só de madrugada, "bateria" só com a leitura do pmset;
 //   3. respeito — nunca numa chamada, nunca com você longe, nunca enquanto
 //      ela fala, ouve ou pensa, nunca logo depois de vocês conversarem;
-//   4. intervalo — no mínimo 20 min entre iniciativas, um intervalo próprio
-//      por tipo e no máximo 8 por dia.
+//   4. intervalo — no mínimo 10 min entre iniciativas, um intervalo próprio
+//      por tipo e no máximo 14 por dia.
+//
+// 30/11/2026 ("a rede pode aumentar?"): duas iniciativas novas, AGENDA (o
+// compromisso do Calendário que começa em até 20 min) e ESPACO (disco com
+// 10 GB livres ou menos). A AGENDA avisa cada evento uma vez só e não espera o
+// intervalo geral: compromisso tem hora, e "falou há pouco" não adia reunião.
 //
 // Depois que ela fala, a sua resposta ensina a rede: agradecer ou responder
 // reforça aquele contexto; "agora não", "para de" e afins enfraquecem e dão
@@ -42,7 +47,14 @@ const INTERVALO = {
   SAUDAR: 3 * 60 * MIN,
   AVISAR: 30 * MIN,
   PAPO: 8 * 60 * MIN,
+  AGENDA: 10 * MIN,
+  ESPACO: 24 * 60 * MIN,
 };
+// Faixa em que o aviso da agenda vale: menos de 2 min já é tarde para avisar.
+const AGENDA_DE_MIN = 2;
+const AGENDA_ATE_MIN = 20;
+const ESPACO_GB = 10;
+const AVISADOS_MAX = 30;
 
 // As condições de VERDADE de cada iniciativa (trava 2).
 const FATO = {
@@ -54,6 +66,8 @@ const FATO = {
   SAUDAR: (f) => !!(f.voltou || f.primeiroDoDia),
   AVISAR: (f) => f.naBateria && Number.isFinite(f.bateria) && f.bateria <= 20,
   PAPO: (f) => f.semConversaH >= 8,
+  AGENDA: (f) => !!f.compromisso && f.compromisso.faltaMin >= AGENDA_DE_MIN && f.compromisso.faltaMin <= AGENDA_ATE_MIN,
+  ESPACO: (f) => Number.isFinite(f.discoLivreGB) && f.discoLivreGB <= ESPACO_GB,
 };
 
 // Escolha determinística por instante (testável); varia ao longo do dia.
@@ -66,6 +80,11 @@ function duracao(min) {
   const hs = h === 1 ? "uma hora" : h === 2 ? "duas horas" : `${h} horas`;
   return m >= 10 ? `${hs} e ${m} minutos` : hs;
 }
+
+const horaDe = (t) => {
+  const d = new Date(t);
+  return `${d.getHours()}h${String(d.getMinutes()).padStart(2, "0")}`;
+};
 
 function saudacao(agora) {
   const h = new Date(agora).getHours();
@@ -101,6 +120,17 @@ function frase(motor, f, { dono = "", lembretesHoje = 0 } = {}) {
     }
     case "AVISAR":
       return `A bateria está em ${f.bateria}% e o Mac não está na tomada. Melhor ligar o carregador.`;
+    case "AGENDA": {
+      const c = f.compromisso;
+      if (!c) return null;
+      const falta = Math.max(1, Math.round(c.faltaMin));
+      const onde = c.local ? `, em ${c.local}` : "";
+      return `Daqui a ${falta} ${falta === 1 ? "minuto" : "minutos"} você tem “${c.titulo}”${onde} (às ${horaDe(c.inicio)}).`;
+    }
+    case "ESPACO": {
+      if (!Number.isFinite(f.discoLivreGB)) return null;
+      return `O disco está com só ${f.discoLivreGB} GB livres${voce}. Quer que eu procure o que dá para apagar? Eu só mostro, quem decide é você.`;
+    }
     case "PAPO":
       return escolher([
         `Faz tempo que a gente não conversa${voce}. Quer que eu organize alguma coisa para você?`,
@@ -122,12 +152,14 @@ class Iniciativa {
     this.ultima = Number(salvo.ultima) || 0;
     this.dia = salvo.dia || null;
     this.hojeN = Number(salvo.hojeN) || 0;
+    // Eventos da agenda já avisados: cada um uma vez só.
+    this.avisados = Array.isArray(salvo.avisados) ? salvo.avisados.filter((x) => typeof x === "string").slice(-AVISADOS_MAX) : [];
     this.pendente = null; // {motor, em, contexto}
     this.ultimaDecisao = null;
   }
 
   salvar() {
-    return { ultimaPor: this.ultimaPor, ultima: this.ultima, dia: this.dia, hojeN: this.hojeN };
+    return { ultimaPor: this.ultimaPor, ultima: this.ultima, dia: this.dia, hojeN: this.hojeN, avisados: this.avisados };
   }
 
   /// Por que ela NÃO pode falar agora (ou null se pode). Trava 3 e 4.
@@ -137,7 +169,8 @@ class Iniciativa {
     if (f.categoria === "CHAMADA") return "chamada";
     if (f.idleS >= 120 && motor !== "SAUDAR") return "longe";
     if (agora - (this.ultimaConversaEm || 0) < DEPOIS_DE_CONVERSAR) return "conversando";
-    if (agora - this.ultima < INTERVALO_GERAL) return "intervalo";
+    if (motor !== "AGENDA" && agora - this.ultima < INTERVALO_GERAL) return "intervalo";
+    if (motor === "AGENDA" && f.compromisso && this.avisados.includes(f.compromisso.id)) return "já avisou";
     if (agora - (this.ultimaPor[motor] || 0) < INTERVALO[motor]) return "intervalo do tipo";
     const dia = new Date(agora).toDateString();
     if (this.dia === dia && this.hojeN >= MAX_POR_DIA) return "limite do dia";
@@ -175,6 +208,7 @@ class Iniciativa {
     this.ultima = agora;
     this.ultimaPor[melhor] = agora;
     this.acumulo[melhor] = 0;
+    if (melhor === "AGENDA") this.avisados = [...this.avisados, f.compromisso.id].slice(-AVISADOS_MAX);
     this.pendente = { motor: melhor, em: agora, contexto: { ...canais } };
     return { motor: melhor, texto };
   }
@@ -229,7 +263,7 @@ class Mente {
     };
   }
 
-  /// Um segundo de vida. leitura: {idleS, app, bateria}. opcoes: {ligada,
+  /// Um segundo de vida. leitura: {idleS, app, bateria, agenda, disco}. opcoes: {ligada,
   /// ocupada, dono, lembretesHoje}. Devolve {motor, texto} ou null.
   tique(leitura, opcoes = {}, agora = Date.now(), ms = 1000) {
     this.canais = this.sentidos.ler(leitura, agora);
@@ -331,4 +365,7 @@ class Mente {
   }
 }
 
-module.exports = { Mente, Iniciativa, frase, duracao, DISPENSA, AGRADECE, INTERVALO, INTERVALO_GERAL, DEPOIS_DE_CONVERSAR, FATO, LIMIAR_HZ, ACUMULO, MAX_POR_DIA };
+module.exports = {
+  Mente, Iniciativa, frase, duracao, DISPENSA, AGRADECE, INTERVALO, INTERVALO_GERAL, DEPOIS_DE_CONVERSAR, FATO,
+  LIMIAR_HZ, ACUMULO, MAX_POR_DIA, AGENDA_DE_MIN, AGENDA_ATE_MIN, ESPACO_GB,
+};

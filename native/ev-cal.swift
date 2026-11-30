@@ -13,7 +13,7 @@
 //
 // Uso:  ev-cal criar --titulo T --inicio ISO [--fim ISO] [--dia-inteiro]
 //                    [--local L] [--notas N] [--alarme MIN] [--calendario C]
-//       ev-cal listar --de ISO --ate ISO [--max N]
+//       ev-cal listar --de ISO --ate ISO [--max N] [--sem-pedir]
 //       ev-cal calendarios
 //       ev-cal apagar --id ID
 // Sai:  JSON
@@ -117,6 +117,12 @@ func garantirPermissao() {
                 + "Privacidade e Segurança › Calendários e ligue a E.V.E.",
             codigo: "sem_permissao"
         )
+    }
+
+    // 30/11/2026: a rede olha a agenda sozinha, a cada 5 min. Ela nunca pode
+    // abrir a janela de permissão por conta própria: sem acesso dado, desiste.
+    if tem("sem-pedir") {
+        morrer("o Calendário ainda não deu acesso à E.V.E", codigo: "sem_permissao")
     }
 
     // Primeira vez: o macOS mostra a janela. O semáforo existe porque isto é

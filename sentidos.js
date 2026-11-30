@@ -2,6 +2,8 @@
 //
 // Como no Pestinha (sense/senses.py), ela SÓ OLHA: o nome do app da frente,
 // há quanto tempo o teclado e o mouse estão parados, a bateria e a hora.
+// Desde 30/11/2026 também o próximo compromisso do Calendário (só se a
+// permissão já foi dada: `--sem-pedir` no helper) e o espaço livre do disco.
 // Nunca lê o conteúdo de janela, tela ou teclas. Nenhuma dessas leituras pede
 // permissão do macOS: `lsappinfo` e `powerMonitor.getSystemIdleTime()` são
 // livres, e a bateria vem do `pmset` (sistema.js).
@@ -69,6 +71,28 @@ function madrugada(t) {
   return 0;
 }
 
+// 30/11/2026: compromisso acende a 20 min e fica cheio a 5 min do começo.
+const COMPROMISSO_MIN = 20;
+const COMPROMISSO_CHEIO = 5;
+// Disco: acende com menos de 15 GB livres e fica cheio com 5 GB.
+const DISCO_ACENDE_GB = 15;
+const DISCO_CHEIO_GB = 5;
+
+/// O próximo evento com hora (não de dia inteiro) que ainda não começou,
+/// dos que o helper do Calendário listou. Puro: o main só passa a lista.
+function proximoCompromisso(eventos, agora = Date.now()) {
+  let melhor = null;
+  for (const e of Array.isArray(eventos) ? eventos : []) {
+    if (!e || e.dia_inteiro) continue;
+    const inicio = Date.parse(e.inicio);
+    if (!Number.isFinite(inicio) || inicio <= agora) continue;
+    if (!melhor || inicio < melhor.inicio) {
+      melhor = { id: String(e.id || `${e.titulo}|${e.inicio}`), titulo: String(e.titulo || "(sem título)"), inicio, local: e.local || null };
+    }
+  }
+  return melhor;
+}
+
 class Sentidos {
   constructor(salvo = {}) {
     this.appAtual = null;
@@ -97,8 +121,9 @@ class Sentidos {
     this.pulsos[canal] = { em: agora, duracaoMs };
   }
 
-  /// leitura: {idleS, app, bateria: {porcento, estado} | null}
-  ler({ idleS = 0, app = null, bateria = null } = {}, agora = Date.now()) {
+  /// leitura: {idleS, app, bateria: {porcento, estado} | null,
+  ///          agenda: proximoCompromisso() | null, disco: {livreGB} | null}
+  ler({ idleS = 0, app = null, bateria = null, agenda = null, disco = null } = {}, agora = Date.now()) {
     if (this.ultimaConversa === null) this.ultimaConversa = agora; // primeira vez: sem "saudade" inventada
     const ativo = idleS < 60;
     const cat = categoria(app);
@@ -134,6 +159,9 @@ class Sentidos {
     const conversaMin = (agora - this.ultimaConversa) / MIN;
     const pct = bateria && Number.isFinite(bateria.porcento) ? bateria.porcento : null;
     const naBateria = !!bateria && bateria.estado === "bateria";
+    const faltaMin = agenda && Number.isFinite(agenda.inicio) ? (agenda.inicio - agora) / MIN : null;
+    const compromisso = faltaMin !== null && faltaMin > 0 && faltaMin <= COMPROMISSO_MIN ? agenda : null;
+    const livreGB = disco && Number.isFinite(disco.livreGB) ? disco.livreGB : null;
 
     const canais = {
       TRABALHO: ativo && cat === "TRABALHO" ? 1 : 0,
@@ -152,6 +180,8 @@ class Sentidos {
       DISPENSA: pulso(this.pulsos.DISPENSA, this.pulsos.DISPENSA?.duracaoMs || 0),
       CANSACO: limitar((sessaoMin - 75) / 60), // ~2h de uso contínuo já pesa
       SAUDADE: limitar((semConversaH - 24) / 24),
+      COMPROMISSO: compromisso ? limitar((COMPROMISSO_MIN - faltaMin) / (COMPROMISSO_MIN - COMPROMISSO_CHEIO)) : 0,
+      DISCO: livreGB === null ? 0 : limitar((DISCO_ACENDE_GB - livreGB) / (DISCO_ACENDE_GB - DISCO_CHEIO_GB)),
     };
 
     // Os FATOS por trás dos canais: as frases de iniciativa.js usam estes
@@ -161,6 +191,8 @@ class Sentidos {
       bateria: pct, naBateria,
       voltou: canais.VOLTA > 0 ? this.volta : null,
       primeiroDoDia: canais.MANHA > 0,
+      compromisso: compromisso ? { ...compromisso, faltaMin } : null,
+      discoLivreGB: livreGB,
     };
     return canais;
   }
@@ -182,4 +214,7 @@ async function appDaFrente() {
   return m ? m[1] : null;
 }
 
-module.exports = { Sentidos, categoria, madrugada, diaDe, appDaFrente, APPS, CHAMADAS };
+module.exports = {
+  Sentidos, categoria, madrugada, diaDe, appDaFrente, proximoCompromisso, APPS, CHAMADAS,
+  COMPROMISSO_MIN, DISCO_ACENDE_GB,
+};

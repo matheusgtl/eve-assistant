@@ -1844,14 +1844,16 @@ window.ev.on("agents", mostrarAgentes);
 // --- a rede neural (rede.js): o que ela sente e a vontade de falar ---
 const NOMES_REDE = {
   ALERTA: "alerta", FOCO: "foco", CUIDADO: "cuidado", CURIOSA: "curiosidade", SAUDOSA: "saudade",
-  CALMA: "calma", RECEIO: "receio", RESPEITO: "respeito",
+  CALMA: "calma", RECEIO: "receio", RESPEITO: "respeito", PRESSA: "pressa",
   PAUSA: "pausa", DORMIR: "dormir", SAUDAR: "cumprimentar", AVISAR: "avisar", PAPO: "papo",
+  AGENDA: "agenda", ESPACO: "disco",
 };
-const DECISOES_REDE = ["PAUSA", "DORMIR", "SAUDAR", "AVISAR", "PAPO"];
+const DECISOES_REDE = ["PAUSA", "DORMIR", "SAUDAR", "AVISAR", "PAPO", "AGENDA", "ESPACO"];
 const MOTIVOS_REDE = {
   desligada: "mensagens desligadas", ocupada: "ela estava ocupada", chamada: "você estava numa chamada",
   longe: "você estava longe", conversando: "vocês tinham acabado de conversar", intervalo: "falou há pouco",
   "intervalo do tipo": "já tinha dito isso há pouco", "limite do dia": "limite do dia", fato: "o fato não se confirmou",
+  "já avisou": "já tinha avisado desse compromisso",
 };
 
 function linhasDaRede(el, itens) {

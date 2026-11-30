@@ -5,7 +5,7 @@
 
 const assert = require("node:assert");
 const { Rede, DECISOES, SENSORIAL, CONEXOES, INTER, MOTORES, APRENDE_MAX, APRENDE_MIN } = require("../rede.js");
-const { Sentidos, categoria, madrugada } = require("../sentidos.js");
+const { Sentidos, categoria, madrugada, proximoCompromisso } = require("../sentidos.js");
 const { Mente, Iniciativa, frase, DISPENSA, AGRADECE, MAX_POR_DIA } = require("../iniciativa.js");
 
 let ok = 0;
@@ -61,6 +61,10 @@ const CENARIOS = [
   ["primeiro uso do dia", { MANHA: 1, ATIVIDADE: 0.6 }, "SAUDAR"],
   ["bateria acabando", { BATERIA: 1, WEB: 1, ATIVIDADE: 0.6 }, "AVISAR"],
   ["dois dias sem conversar", { SAUDADE: 1, WEB: 1, ATIVIDADE: 0.5 }, "PAPO"],
+  // 30/11/2026: agenda e disco
+  ["compromisso em 5 min, programando", { COMPROMISSO: 1, TRABALHO: 1, ATIVIDADE: 0.8 }, "AGENDA"],
+  ["compromisso chegando, com saudade", { COMPROMISSO: 1, SAUDADE: 1, WEB: 1, ATIVIDADE: 0.5 }, "AGENDA"],
+  ["disco quase cheio", { DISCO: 1, WEB: 1, ATIVIDADE: 0.6 }, "ESPACO"],
 ];
 for (const [nome, estimulo, esperado] of CENARIOS) {
   teste(`cenário "${nome}" decide ${esperado}`, () => {
@@ -78,6 +82,9 @@ const QUIETOS = [
   ["cansado, mas conversando com ela", { CONVERSA: 1, CANSACO: 1, ATIVIDADE: 0.8 }],
   ["com saudade, mas trabalhando", { SAUDADE: 1, TRABALHO: 1, ATIVIDADE: 0.8 }],
   ["jogando", { LAZER: 1, ATIVIDADE: 0.6 }],
+  ["compromisso, mas longe", { COMPROMISSO: 1, AUSENCIA: 1 }],
+  ["disco cheio, mas longe", { DISCO: 1, AUSENCIA: 1 }],
+  ["disco cheio, mas conversando com ela", { DISCO: 1, CONVERSA: 1, ATIVIDADE: 0.8 }],
 ];
 for (const [nome, estimulo] of QUIETOS) {
   teste(`cenário "${nome}" não decide nada`, () => {
@@ -246,6 +253,36 @@ teste("trocar muito de app acende TROCAS", () => {
   assert.ok(c.TROCAS > 0.5, `TROCAS ${c.TROCAS}`);
 });
 
+const evento = (min, extra = {}) => ({ id: `e${min}`, titulo: "Reunião", inicio: new Date(hora(15) + min * 60_000).toISOString(), dia_inteiro: false, ...extra });
+
+teste("próximo compromisso: o primeiro com hora que ainda não começou", () => {
+  const p = proximoCompromisso([evento(40), evento(-5), evento(10, { dia_inteiro: true }), evento(15), { titulo: "sem hora" }], hora(15));
+  assert.strictEqual(p.id, "e15");
+  assert.strictEqual(p.inicio, hora(15, 15));
+  assert.strictEqual(proximoCompromisso(null, hora(15)), null);
+});
+
+teste("compromisso acende a 20 min, fica cheio a 5 e some quando começa", () => {
+  const s = new Sentidos();
+  const ag = (min) => proximoCompromisso([evento(min)], hora(15));
+  assert.strictEqual(s.ler({ idleS: 1, agenda: ag(30) }, hora(15)).COMPROMISSO, 0);
+  assert.ok(Math.abs(s.ler({ idleS: 1, agenda: ag(15) }, hora(15)).COMPROMISSO - 1 / 3) < 1e-9);
+  assert.strictEqual(s.ler({ idleS: 1, agenda: ag(4) }, hora(15)).COMPROMISSO, 1);
+  assert.strictEqual(s.ler({ idleS: 1, agenda: ag(4) }, hora(15, 5)).COMPROMISSO, 0, "já começou");
+  s.ler({ idleS: 1, agenda: ag(12) }, hora(15));
+  assert.strictEqual(s.fatos.compromisso.titulo, "Reunião");
+  assert.strictEqual(Math.round(s.fatos.compromisso.faltaMin), 12);
+});
+
+teste("disco acende com menos de 15 GB livres e fica cheio com 5", () => {
+  const s = new Sentidos();
+  assert.strictEqual(s.ler({ idleS: 1, disco: { livreGB: 46 } }, hora(15)).DISCO, 0);
+  assert.strictEqual(s.ler({ idleS: 1, disco: { livreGB: 10 } }, hora(15)).DISCO, 0.5);
+  assert.strictEqual(s.ler({ idleS: 1, disco: { livreGB: 3 } }, hora(15)).DISCO, 1);
+  assert.strictEqual(s.ler({ idleS: 1 }, hora(15)).DISCO, 0, "sem leitura, sem sentido");
+  assert.strictEqual(s.fatos.discoLivreGB, null);
+});
+
 // ------------------------------------------------------------------ iniciativa
 console.log("iniciativa");
 
@@ -253,7 +290,8 @@ const fatosPausa = (extra = {}) => ({
   agora: hora(15), idleS: 2, app: "Code", categoria: "TRABALHO", sessaoMin: 130, semConversaH: 3,
   bateria: 80, naBateria: false, voltou: null, primeiroDoDia: false, ...extra,
 });
-const vontade = (motor, hz = 20) => ({ PAUSA: 0, DORMIR: 0, SAUDAR: 0, AVISAR: 0, PAPO: 0, [motor]: hz });
+const vontade = (motor, hz = 20) => ({ PAUSA: 0, DORMIR: 0, SAUDAR: 0, AVISAR: 0, PAPO: 0, AGENDA: 0, ESPACO: 0, [motor]: hz });
+const compromisso = (faltaMin, id = "ev1") => ({ id, titulo: "Reunião com a Ana", inicio: hora(15) + faltaMin * 60_000, local: null, faltaMin });
 
 function decidir(ini, f, opcoes = {}, motor = "PAUSA", segundos = 10) {
   let d = null;
@@ -300,6 +338,12 @@ teste("trava: fatos de cada iniciativa", () => {
     ["SAUDAR", fatosPausa({ voltou: { longeS: 3600 } }), true],
     ["PAPO", fatosPausa({ semConversaH: 5 }), false],
     ["PAPO", fatosPausa({ semConversaH: 30 }), true],
+    ["AGENDA", fatosPausa(), false],
+    ["AGENDA", fatosPausa({ compromisso: compromisso(1) }), false],
+    ["AGENDA", fatosPausa({ compromisso: compromisso(8) }), true],
+    ["ESPACO", fatosPausa({ discoLivreGB: 11 }), false],
+    ["ESPACO", fatosPausa({ discoLivreGB: 10 }), true],
+    ["ESPACO", fatosPausa({ discoLivreGB: null }), false],
   ];
   for (const [motor, f, pode] of casos) {
     const d = decidir(new Iniciativa(), f, {}, motor);
@@ -318,6 +362,23 @@ teste("intervalo geral e por tipo", () => {
   assert.strictEqual(decidir(ini, fatosPausa({ agora: hora(15, 30) })), null);
   assert.strictEqual(ini.ultimaDecisao.motivo, "intervalo do tipo");
   assert.ok(decidir(ini, fatosPausa({ agora: hora(15, 30), voltou: {} }), {}, "SAUDAR"));
+});
+
+teste("agenda: cada compromisso uma vez só, sem esperar o intervalo geral", () => {
+  const ini = new Iniciativa();
+  assert.ok(decidir(ini, fatosPausa()), "acabou de sugerir pausa");
+  const d = decidir(ini, fatosPausa({ agora: hora(15, 2), compromisso: compromisso(10) }), {}, "AGENDA");
+  assert.ok(d, JSON.stringify(ini.ultimaDecisao));
+  assert.match(d.texto, /Daqui a 10 minutos.*“Reunião com a Ana”.*15h10/);
+  assert.strictEqual(decidir(ini, fatosPausa({ agora: hora(15, 20), compromisso: compromisso(5) }), {}, "AGENDA"), null);
+  assert.strictEqual(ini.ultimaDecisao.motivo, "já avisou");
+  const outro = decidir(ini, fatosPausa({ agora: hora(15, 20), compromisso: compromisso(5, "ev2") }), {}, "AGENDA");
+  assert.ok(outro, "outro evento avisa");
+  const reaberta = new Iniciativa(JSON.parse(JSON.stringify(ini.salvar())));
+  assert.deepStrictEqual(reaberta.avisados, ["ev1", "ev2"], "lembra dos avisados ao reabrir");
+  // as travas de respeito continuam valendo para a agenda
+  assert.strictEqual(decidir(new Iniciativa(), fatosPausa({ compromisso: compromisso(8), categoria: "CHAMADA" }), {}, "AGENDA"), null);
+  assert.strictEqual(decidir(new Iniciativa(), fatosPausa({ compromisso: compromisso(8), idleS: 600 }), {}, "AGENDA"), null);
 });
 
 teste(`no máximo ${MAX_POR_DIA} por dia`, () => {
@@ -361,6 +422,9 @@ teste("frases: dono, lembretes e saudação pela hora", () => {
   assert.match(frase("AVISAR", fatosPausa({ bateria: 9 })), /9%/);
   assert.match(frase("DORMIR", fatosPausa({ agora: hora(1, 5) })), /1h05/);
   for (const m of ["PAUSA", "DORMIR", "SAUDAR", "AVISAR", "PAPO"]) assert.ok(frase(m, fatosPausa()));
+  assert.match(frase("AGENDA", fatosPausa({ compromisso: { ...compromisso(1), faltaMin: 1.2, local: "sala 3" } })), /^Daqui a 1 minuto você tem “Reunião com a Ana”, em sala 3/);
+  assert.match(frase("ESPACO", fatosPausa({ discoLivreGB: 7 }), { dono: "Matheus" }), /7 GB livres, Matheus\..*quem decide é você/);
+  assert.strictEqual(frase("AGENDA", fatosPausa()), null, "sem compromisso, sem frase");
 });
 
 // ------------------------------------------------------------------ mente
@@ -388,6 +452,18 @@ teste("de ponta a ponta: numa chamada ela não fala", () => {
   const t0 = hora(15);
   mente.sentidos.inicioSessao = t0 - 125 * 60_000;
   for (let i = 0; i < 60; i++) assert.strictEqual(mente.tique({ idleS: 1, app: "zoom.us" }, {}, t0 + i * 1000), null);
+});
+
+teste("de ponta a ponta: a agenda do Calendário vira aviso uma vez", () => {
+  const mente = new Mente({ sentidos: { ultimaConversa: hora(9), ultimoDia: "2026-11-26" } });
+  const t0 = hora(15);
+  const agenda = proximoCompromisso([evento(9)], t0);
+  let d = null;
+  for (let i = 0; i < 60 && !d; i++) d = mente.tique({ idleS: 1, app: "Code", agenda }, {}, t0 + i * 1000);
+  assert.ok(d, JSON.stringify(mente.iniciativa.ultimaDecisao));
+  assert.strictEqual(d.motor, "AGENDA");
+  assert.match(d.texto, /Daqui a \d minutos você tem “Reunião”/);
+  for (let i = 60; i < 180; i++) assert.notStrictEqual(mente.tique({ idleS: 1, app: "Code", agenda }, {}, t0 + i * 1000)?.motor, "AGENDA");
 });
 
 teste("estado para o painel e salvar/carregar da mente inteira", () => {

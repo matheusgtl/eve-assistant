@@ -50,12 +50,17 @@ const { MAX_POR_DIA } = require("../iniciativa.js");
     `${LIMIAR_HZ} Hz`, `acúmulo de ${ACUMULO}`, `${MAX_POR_DIA} por dia`, `${min(INTERVALO_GERAL)} entre uma e outra`,
     `pausa ${min(INTERVALO.PAUSA)}`, `dormir ${min(INTERVALO.DORMIR)}`, `cumprimentar ${min(INTERVALO.SAUDAR)}`,
     `avisar do Mac ${min(INTERVALO.AVISAR)}`, `puxar conversa ${min(INTERVALO.PAPO)}`, `conversar:** ${min(DEPOIS_DE_CONVERSAR)}`,
+    `avisar da agenda ${min(INTERVALO.AGENDA)}`, `avisar do disco ${min(INTERVALO.ESPACO)}`,
     `${Math.round(LIMIAR_MIN * 100)}%`, `${Math.round(LIMIAR_AJUSTE * 100)}%`, `Até ${MAX}`,
   ]) assert.ok(travas.includes(esperado), `TRAVAS.md devia dizer "${esperado}"`);
   // As condições de verdade escritas em texto batem com as do código.
   assert.ok(travas.includes("75 min seguidos") && !FATO.PAUSA({ sessaoMin: 74 }) && FATO.PAUSA({ sessaoMin: 75 }));
   assert.ok(travas.includes("8 h sem conversar") && !FATO.PAPO({ semConversaH: 7.9 }) && FATO.PAPO({ semConversaH: 8 }));
   assert.ok(travas.includes("20% ou menos") && FATO.AVISAR({ naBateria: true, bateria: 20 }) && !FATO.AVISAR({ naBateria: true, bateria: 21 }));
+  // 30/11/2026: agenda e disco.
+  const ev = (faltaMin) => ({ compromisso: { faltaMin } });
+  assert.ok(travas.includes("entre 2 e 20 min") && FATO.AGENDA(ev(2)) && FATO.AGENDA(ev(20)) && !FATO.AGENDA(ev(1.9)) && !FATO.AGENDA(ev(20.1)));
+  assert.ok(travas.includes("10 GB livres ou menos") && FATO.ESPACO({ discoLivreGB: 10 }) && !FATO.ESPACO({ discoLivreGB: 10.5 }));
   // O que pede o sim no código é o que a nota diz que pede.
   const { runTool } = require("../tools.js");
   for (const [nome, args] of [["run_command", { command: "rm -rf /tmp/nao-existe-glossario" }], ["send_message", { canal: "email", para: "x", texto: "y" }]]) {

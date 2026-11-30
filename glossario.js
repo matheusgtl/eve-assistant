@@ -17,7 +17,9 @@ const fsp = require("node:fs/promises");
 const path = require("node:path");
 const { LIMIAR_INICIO, LIMIAR_MIN, LIMIAR_AJUSTE, OCULTOS_MAX } = require("./pensamento.js");
 const { MAX: MAX_LEMBRANCAS, VALIDADE, SIMILARIDADE_MIN } = require("./lembrancas.js");
-const { MAX_POR_DIA, LIMIAR_HZ, ACUMULO, INTERVALO, INTERVALO_GERAL, DEPOIS_DE_CONVERSAR } = require("./iniciativa.js");
+const {
+  MAX_POR_DIA, LIMIAR_HZ, ACUMULO, INTERVALO, INTERVALO_GERAL, DEPOIS_DE_CONVERSAR, AGENDA_DE_MIN, AGENDA_ATE_MIN, ESPACO_GB,
+} = require("./iniciativa.js");
 
 const pct = (x) => `${Math.round(x * 100)}%`;
 const dias = (ms) => Math.round(ms / 86_400_000);
@@ -59,7 +61,7 @@ function secoes(nome) {
         ["Sinapse", "a ligação entre dois neurônios. O peso diz o quanto um pico de um empurra (ou segura) o outro."],
         ["Sentido", "neurônio que lê o Mac: hora do dia, app em uso, quanto tempo você está no computador, bateria. É como ela percebe o seu ritmo."],
         ["Humor", "o grupo de neurônios mais aceso agora: atenta, concentrada, animada, serena, preocupada, com saudade."],
-        ["Iniciativa", `quando ela fala por conta própria: cumprimentar, sugerir pausa, mandar dormir, avisar do Mac, puxar conversa. Precisa de vontade (${LIMIAR_HZ} Hz sustentados) e passa pelas travas; no máximo ${MAX_POR_DIA} por dia.`],
+        ["Iniciativa", `quando ela fala por conta própria: cumprimentar, sugerir pausa, mandar dormir, avisar do Mac, puxar conversa, avisar de um compromisso que está chegando, avisar que o disco está enchendo. Precisa de vontade (${LIMIAR_HZ} Hz sustentados) e passa pelas travas; no máximo ${MAX_POR_DIA} por dia.`],
         ["Inibição", "neurônio que segura os outros. É o \"respeito\": quando você está ocupado ou acabou de conversar, ele apaga a vontade de interromper."],
         ["Aprender (plasticidade)", "quando você responde bem a uma iniciativa, as sinapses que levaram a ela ficam mais fortes; quando dispensa, enfraquecem. Aparece em [[REDE]] como \"puxa\" ou \"segura\"."],
         ["Assembleia", "um grupo de neurônios novo que nasce quando uma associação aprendida fica forte. É a rede crescendo. Cada uma ganha nota em `rede/assembleias/`."],
@@ -198,10 +200,13 @@ function gruposDeTravas() {
       [
         `**Vontade sustentada:** ${LIMIAR_HZ} Hz na rede e um acúmulo de ${ACUMULO}. Um pico sozinho não basta.`,
         `**No máximo ${MAX_POR_DIA} por dia**, com ${tempo(INTERVALO_GERAL)} entre uma e outra.`,
-        `**Cada tipo tem o seu intervalo:** pausa ${tempo(INTERVALO.PAUSA)}, dormir ${tempo(INTERVALO.DORMIR)}, cumprimentar ${tempo(INTERVALO.SAUDAR)}, avisar do Mac ${tempo(INTERVALO.AVISAR)}, puxar conversa ${tempo(INTERVALO.PAPO)}.`,
+        `**Cada tipo tem o seu intervalo:** pausa ${tempo(INTERVALO.PAUSA)}, dormir ${tempo(INTERVALO.DORMIR)}, cumprimentar ${tempo(INTERVALO.SAUDAR)}, avisar do Mac ${tempo(INTERVALO.AVISAR)}, puxar conversa ${tempo(INTERVALO.PAPO)}, avisar da agenda ${tempo(INTERVALO.AGENDA)}, avisar do disco ${tempo(INTERVALO.ESPACO)}.`,
+        "**A agenda é a exceção do intervalo geral:** compromisso tem hora. Mesmo assim, cada evento é avisado uma vez só, e as travas de respeito valem igual (chamada, longe, conversando).",
+        "**Ela só olha a agenda se o Calendário já deu acesso:** sem acesso, desiste. Nunca abre a janela de permissão sozinha.",
         `**Silêncio depois de conversar:** ${tempo(DEPOIS_DE_CONVERSAR)}.`,
         "**Respeito:** um neurônio inibidor apaga a vontade de interromper quando ele está ocupado.",
         "**Verdade:** só fala se o fato for real: pausa só com 75 min seguidos no Mac; dormir só entre 23h e 5h e com ele mexendo no Mac; avisar só na bateria, com 20% ou menos; puxar conversa só depois de 8 h sem conversar.",
+        `**Verdade, agenda e disco:** agenda só com evento de hora marcada (dia inteiro não conta) que começa entre ${AGENDA_DE_MIN} e ${AGENDA_ATE_MIN} min; disco só com ${ESPACO_GB} GB livres ou menos, lido do \`df\`. No disco ela só oferece procurar: apagar continua sendo com o sim dele.`,
       ],
     ],
   ];
