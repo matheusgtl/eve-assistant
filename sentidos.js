@@ -220,6 +220,7 @@ class Sentidos {
       FIM_DE_SEMANA: fimDeSemana ? 1 : 0,
       EXPEDIENTE: noExpediente ? 1 : 0,
       DUVIDA: pergunta ? 1 : 0,
+      ABERTA: ativo && cat === "ELA" ? 1 : 0,
     };
 
     // Os FATOS por trás dos canais: as frases de iniciativa.js usam estes

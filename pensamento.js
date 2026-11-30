@@ -659,6 +659,7 @@ class Pensamento {
 
     const previsao = this.rede.prever(t);
     this.ultimaPrevisao = { texto: t, ...previsao };
+    this.pensouEm = agora; // a esfera acende a rede de linguagem quando ela pensa
     const { intencao, confianca, segunda } = previsao;
     const todas = normalizar(t).split(" ").filter(Boolean);
     const palavras = todas.filter((w) => !VAZIAS.has(w)).length || todas.length;
@@ -778,6 +779,7 @@ class Pensamento {
       lembradas: this.estatisticas.lembradas,
       hoje: { ...this.hoje },
       limiares: { ...this.limiares },
+      pensouEm: this.pensouEm || 0,
     };
   }
 

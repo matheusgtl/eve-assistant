@@ -523,7 +523,7 @@ A agenda é a única iniciativa que **não espera o intervalo geral** (10 min): 
 
 ### Nove sentidos e cinco iniciativas a mais, e perguntas sem medo (30/11/2026, 2ª leva)
 
-Pedido dele, na sequência: "pode fazer todos. quero que ela não tenha medo de me fazer perguntas". A rede foi de 378 para **482 neurônios** e de ~11.200 para **~20.100 sinapses**: 27 sentidos e 12 iniciativas.
+Pedido dele, na sequência: "pode fazer todos. quero que ela não tenha medo de me fazer perguntas". A rede foi de 378 para **482 neurônios** (488 com o sentido ABERTA, logo depois) e de ~11.200 para **~20.100 sinapses**: 27 sentidos e 12 iniciativas.
 
 | Sentido | Acende quando | De onde vem |
 | --- | --- | --- |
@@ -540,6 +540,14 @@ Pedido dele, na sequência: "pode fazer todos. quero que ela não tenha medo de 
 Iniciativas novas, cada uma com fato em código (`FATO`) e intervalo próprio: **internet** (fora há 2 min; 1 h), **Mac pesado** (CPU acima de 85% há 5 min, com o nome de quem pesa; 2 h), **gastos** (80% do limite; 3 dias), **chuva** (nas próximas 3 h, na cidade dele; 6 h) e **perguntar** (3 h).
 
 **Perguntas sem medo.** Primeiro o que liga um sentido dela (cidade → chuva, quanto quer gastar por mês → orçamento, horário de trabalho → expediente); depois o que é para conhecê-lo (o que gosta de fazer, música, rotina, objetivo do mês). A resposta de ajuste é lida em **código** (`lerResposta`): a cidade é confirmada no Open-Meteo antes de ir para a configuração, e ela responde "Anotado: …" sem chamar agente. O que o código não entende, e as perguntas de conhecer, vão para os agentes com a pergunta junto e a nota de anotar na memória. Cada pergunta é feita uma vez (sem resposta, volta em 3 dias); "agora não" ou "prefiro não dizer" não insistem. O **receio** não segura a vontade de perguntar; foco, pressa, expediente, conversa e respeito seguram. No prompt, a regra que já existia ("PERGUNTE") ganhou "sem medo", e outro trecho dela ficou mais curto, porque a voz de conversa no Groq precisa de 4.000 caracteres de histórico (`test/provedores.test.js`).
+
+### Perguntas de verdade, esferas que crescem e responder pela notificação (30/11/2026, 20:32)
+
+"Abri ela de novo. Ela não me perguntou nada ainda." Simulado: com o **Claude** na frente (que conta como trabalho) o foco segurava a vontade de perguntar em 6 Hz, abaixo dos 8 que ela precisa; no Safari ela chegava a 17 Hz e caía antes de sustentar, porque a DUVIDA habituava. Agora a dúvida não habitua, o foco segura menos (−0,45 → −0,20) e há um sentido novo, **ABERTA** (a janela dela na frente: ele está olhando para ela). Medido: na janela dela pergunta em segundos, no Safari em 6 s, com o Claude na frente em ~9 min; no horário de trabalho que ele disser, fica quieta. Rede: **488 neurônios**, 28 sentidos.
+
+**Esferas.** "Sempre que as redes neurais aumentarem, mude elas também nos hologramas": a **rede de linguagem** (pensamento.js) entra nos três modelos, no alto da esfera e em duas placas a mais no modelo Camadas (ocultos e intenções), e acende quando ela pensa. A versão que remonta a esfera junta as duas redes: crescer qualquer uma redesenha. "Deixe evidente as conexões entre um neurônio e outro": cada ligação entre populações vira **duas sinapses de neurônio a neurônio**, sempre à vista (fracas parada, acesas pelo disparo), brancas as que excitam e quentes as que inibem; curvas na esfera, retas no Camadas. Cabe no teto (24 pinturas por quadro; `test/esfera.test.js` confere que as ligações aparecem com a rede parada).
+
+**Avisos.** Iniciativas e lembretes sempre foram para o chat **e** para a notificação. Agora a notificação aceita **resposta**: o que ele escreve ali entra na conversa como se fosse no chat (a rede aprende, e a resposta a uma pergunta dela é lida igual).
 
 ### O lembrete é dela (30/11/2026)
 

@@ -784,15 +784,32 @@ function listarVozes() {
 // ---------------------------------------------------------------------------
 // Notificações
 // ---------------------------------------------------------------------------
-async function notificar({ titulo, mensagem, aoClicar }) {
+// 30/11/2026: "quando ela tiver que me avisar de algo, ela pode tanto mandar a
+// msg pelo chat quanto me mandar uma notificação". Os avisos dela vão sempre
+// para os dois (chat + notificação), e a notificação aceita RESPOSTA: o que
+// ele escreve ali entra na conversa como se fosse no chat (aoResponder).
+async function notificar({ titulo, mensagem, aoClicar, aoResponder }) {
   if (!loadConfig().notificacoes) return;
   try {
     if (Notification.isSupported()) {
-      const n = new Notification({ title: titulo || loadConfig().nome || "Sexta-Feira", body: mensagem, silent: false });
+      const n = new Notification({
+        title: titulo || loadConfig().nome || "Sexta-Feira",
+        body: mensagem,
+        silent: false,
+        ...(aoResponder ? { hasReply: true, replyPlaceholder: "Responder…" } : {}),
+      });
       n.on("click", () => {
         mostrarJanela();
         aoClicar?.();
       });
+      if (aoResponder) {
+        n.on("reply", (_e, texto) => {
+          const t = String(texto || "").trim();
+          if (!t) return;
+          log("notificação: ele respondeu por ali");
+          aoResponder(t); // a resposta já ensina a rede (Mente.ouviu): sem somar o clique
+        });
+      }
       n.show();
       return;
     }
@@ -1941,7 +1958,11 @@ function iniciarLembretes() {
     aoDisparar: (item) => {
       const prefixo = item.atrasado ? "Lembrete atrasado: " : "Lembrete: ";
       log("lembrete disparou:", item.id, item.texto, item.atrasado ? "(atrasado)" : "");
-      notificar({ titulo: loadConfig().nome, mensagem: item.texto });
+      notificar({
+        titulo: loadConfig().nome,
+        mensagem: (item.atrasado ? "Atrasado: " : "") + item.texto,
+        aoResponder: (resposta) => ask(resposta, "texto").catch((err) => log("resposta pela notificação falhou:", err.message)),
+      });
       const texto = prefixo + item.texto;
       anotar("eve", texto, { lembrete: true });
       send("ev:message", { quem: "eve", texto, lembrete: true });
@@ -2491,6 +2512,9 @@ function entregarIniciativa({ motor, texto }) {
     titulo: nome,
     mensagem: texto,
     aoClicar: () => mente?.abriuNotificacao(),
+    // Responder pela notificação é responder a ela: a rede aprende e, se era
+    // uma pergunta, a resposta é lida como no chat.
+    aoResponder: (resposta) => ask(resposta, "texto").catch((err) => log("resposta pela notificação falhou:", err.message)),
   });
   anotar("eve", texto, { iniciativa: motor });
   send("ev:message", { quem: "eve", texto, iniciativa: motor });

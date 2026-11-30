@@ -72,6 +72,8 @@ const CENARIOS = [
   ["chuva chegando", { CHUVA_VEM: 1, WEB: 1, ATIVIDADE: 0.6 }, "CHUVA"],
   ["curiosa, vendo um vídeo", { DUVIDA: 1, LAZER: 1, ATIVIDADE: 0.6 }, "PERGUNTAR"],
   ["curiosa, no fim de semana", { DUVIDA: 1, WEB: 1, ATIVIDADE: 0.6, FIM_DE_SEMANA: 1 }, "PERGUNTAR"],
+  // 30/11/2026, 20:32: "ela não me perguntou nada ainda"
+  ["curiosa, com a janela dela na frente", { DUVIDA: 1, ABERTA: 1, ATIVIDADE: 0.6 }, "PERGUNTAR"],
 ];
 for (const [nome, estimulo, esperado] of CENARIOS) {
   teste(`cenário "${nome}" decide ${esperado}`, () => {
@@ -551,6 +553,21 @@ teste("perguntar: sem medo, uma pergunta de cada vez, sem repetir a respondida",
   decidir(ini, fatosPausa({ pergunta: { id: "musica", texto: "?" } }), {}, "PERGUNTAR");
   assert.strictEqual(ini.resposta("agora não", hora(15, 1)).tema, "musica");
   assert.strictEqual(ini.perguntadas.musica.pulada, true);
+});
+
+teste("perguntar com o Claude na frente: devagar, mas pergunta; no expediente, não", () => {
+  // 30/11/2026, 20:32: com o Claude (trabalho) na frente ela nunca chegava a perguntar.
+  const t0 = new Date(2026, 10, 30, 20, 30).getTime();
+  const rodar = (extra) => {
+    const m = new Mente({ sentidos: { ultimaConversa: t0 - 3_600_000, ultimoDia: "2026-11-30" } });
+    for (let i = 0; i < 900; i++) {
+      const d = m.tique({ idleS: 2, app: "Claude", config: {}, ...extra }, {}, t0 + i * 1000);
+      if (d) return d.motor;
+    }
+    return null;
+  };
+  assert.strictEqual(rodar({}), "PERGUNTAR");
+  assert.strictEqual(rodar({ expediente: { de: 8, ate: 21 } }), null);
 });
 
 teste("estado para o painel e salvar/carregar da mente inteira", () => {

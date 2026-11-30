@@ -206,6 +206,8 @@
   let rede = null; // { versao, neuronios: [], pools: [], ligacoes: [] }
   const sinais = []; // pulsos entre neurônios de verdade
   const SINAIS_MAX = 40;
+  const SINAPSES_POR_LIGACAO = 2;
+  const TRECHOS_SINAPSE = 5; // curva suave o bastante sem estourar o traço
   let ultimoTempoRede = null;
 
   // Ruído determinístico por índice: o mesmo neurônio cai sempre no mesmo lugar.
@@ -216,9 +218,21 @@
 
   /// Onde cada população mora na casca. Bandas por grupo, com as populações
   /// espalhadas em longitude; a assembleia fica entre o sentido e o motor dela.
-  function montarRede(topo) {
-    const pools = topo.pools.map((p, i) => ({ ...p, i, neuronios: [], taxa: 0 }));
-    const faixas = { sentido: [0.55, 1.1], inter: [-0.3, 0.3], motor: [-1.1, -0.55] };
+  function montarRede(topo, ling, versao) {
+    // 30/11/2026, pedido dele: "sempre que as redes neurais aumentarem, mude
+    // elas também nos hologramas". A rede de LINGUAGEM (pensamento.js) entra
+    // aqui também: uma população por neurônio oculto e uma por intenção, no
+    // alto da esfera. Quando ela cresce (24 → até 160 ocultos), a esfera remonta.
+    const brutas = topo.pools.map((p) => ({ ...p }));
+    const ligBrutas = [...(topo.ligacoes || [])];
+    if (ling && ling.ocultos > 0 && ling.intencoes > 0) {
+      const iL = brutas.length;
+      brutas.push({ nome: "LINGUAGEM", grupo: "linguagem", tipo: "exc", n: ling.ocultos });
+      brutas.push({ nome: "INTENCOES", grupo: "intencao", tipo: "exc", n: ling.intencoes });
+      ligBrutas.push([iL, iL + 1, 0.25]);
+    }
+    const pools = brutas.map((p, i) => ({ ...p, i, neuronios: [], taxa: 0 }));
+    const faixas = { sentido: [0.55, 1.1], inter: [-0.3, 0.3], motor: [-1.1, -0.55], linguagem: [1.16, 1.3], intencao: [1.33, 1.42] };
     for (const grupo of Object.keys(faixas)) {
       const doGrupo = pools.filter((p) => p.grupo === grupo);
       doGrupo.forEach((p, k) => {
@@ -258,10 +272,23 @@
         neuronios.push(n);
       }
     }
-    const ligacoes = (topo.ligacoes || [])
+    const ligacoes = ligBrutas
       .filter(([a, b, w]) => pools[a] && pools[b] && Math.abs(w) >= 0.04)
       .map(([a, b, w]) => ({ de: pools[a], para: pools[b], peso: w }));
-    rede = { versao: topo.versao, pools, neuronios, ligacoes };
+    // 30/11/2026: "deixe evidente as conexões entre um neurônio e outro". Cada
+    // ligação entre populações vira SINAPSES de verdade desenhadas: pares fixos
+    // (o mesmo neurônio liga sempre ao mesmo), sempre visíveis, acesas pelo
+    // disparo de quem manda. Duas por ligação cabem no orçamento de traço.
+    const sinapses = [];
+    ligacoes.forEach((l, k) => {
+      if (l.de === l.para) return;
+      for (let j = 0; j < SINAPSES_POR_LIGACAO; j++) {
+        const de = l.de.neuronios[Math.floor(fixo(k * 7 + j, 7) * l.de.n)];
+        const para = l.para.neuronios[Math.floor(fixo(k * 7 + j, 8) * l.para.n)];
+        if (de && para) sinapses.push({ de, para, ligacao: l });
+      }
+    });
+    rede = { versao, pools, neuronios, ligacoes, sinapses, nTopologia: topo.pools.reduce((s, p) => s + p.n, 0) };
     sinais.length = 0;
   }
 
@@ -269,7 +296,7 @@
   // A ordem é a do caminho do sinal em rede.js: o sentido dispara, os
   // interneurônios misturam, a assembleia aprendida liga sentido a motor, e o
   // motor é a vontade de agir. Grupo sem população não ganha placa.
-  const ORDEM_DAS_PLACAS = ["sentido", "inter", "assembleia", "motor"];
+  const ORDEM_DAS_PLACAS = ["sentido", "inter", "assembleia", "motor", "linguagem", "intencao"];
   const RAIO_DA_PLACA = 0.58;
   let placas = {}; // grupo → x da placa
 
@@ -305,9 +332,17 @@
 
   function receberRede(dados) {
     if (!dados || !dados.topologia) return;
-    if (!rede || rede.versao !== dados.topologia.versao) montarRede(dados.topologia);
+    const ling = dados.linguagem && Number(dados.linguagem.ocultos) > 0
+      ? { ocultos: Number(dados.linguagem.ocultos), intencoes: Number(dados.linguagem.intencoes) || 0, pensouEm: Number(dados.linguagem.pensouEm) || 0 }
+      : null;
+    // A versão junta as duas redes: crescer qualquer uma remonta a esfera.
+    const versao = `${dados.topologia.versao}|${ling ? `${ling.ocultos}:${ling.intencoes}` : "-"}`;
+    if (!rede || rede.versao !== versao) montarRede(dados.topologia, ling, versao);
     const d = dados.disparos || [];
-    rede.neuronios.forEach((n, i) => (n.taxa = Number(d[i]) || 0));
+    // A rede de linguagem não pulsa: ela acende quando pensa (cada frase dele
+    // passa por ela) e fica num brilho baixo de repouso.
+    const pensando = ling && Date.now() - ling.pensouEm < 2500 ? 35 : 1.5;
+    rede.neuronios.forEach((n, i) => (n.taxa = i < rede.nTopologia ? Number(d[i]) || 0 : pensando * (0.6 + fixo(i, 9) * 0.8)));
     for (const p of rede.pools) p.taxa = p.neuronios.reduce((s, n) => s + n.taxa, 0) / Math.max(1, p.n);
   }
 
@@ -365,33 +400,28 @@
     ultimoTempoRede = tempo;
     const quente = ACENTO;
 
-    // ligações: só aparecem com o pré-sináptico disparando
-    // Um fio só para as duas: quem diz se a ligação excita ou inibe é a cor
-    // do sinal que corre por ela (branco ou quente), não o fio parado.
+    // sinapses: de neurônio a neurônio, sempre à vista (fraquinhas parado),
+    // acesas pelo disparo de quem manda. Branco excita, quente inibe. Curvas
+    // por cima da casca, nunca reta cortando a esfera (26/11/2026).
     const fios = novoAgrupador(FAIXAS_FIO);
-    // Os fios parados só no modelo neural: na holográfica as ligações reais
-    // aparecem pelos sinais que correm nelas, e as trilhas de circuito já
-    // fazem o papel de fio — desenhar os dois estourava o teto de pintura.
-    for (const l of neural ? rede.ligacoes : []) {
+    const fiosInib = novoAgrupador(FAIXAS_FIO);
+    const base = neural ? 0.11 : 0.07;
+    for (const s of rede.sinapses) {
+      const l = s.ligacao;
       const atividade = Math.min(1, l.de.taxa / 25) * Math.min(1, Math.abs(l.peso) * 4);
-      if (atividade < 0.05) continue;
-      // A ligação é curva, por cima da casca (o mesmo caminho dos sinais).
-      // Eram 4 trechos, e os 4 apareciam como retas emendadas (26/11/2026):
-      // agora o número de trechos acompanha o tamanho do arco.
-      const centro = { lat: l.de.lat, lon: l.de.lon, raio: l.de.raio };
-      const alvo = { lat: l.para.lat, lon: l.para.lon, raio: l.para.raio };
-      const segmentos = trechosDoArco(centro, alvo);
-      let anterior = projetar(centro.lat, centro.lon, centro.raio * sopro);
-      for (let k = 1; k <= segmentos; k++) {
-        const p = k === segmentos ? alvo : entre(centro, alvo, k / segmentos);
+      const grupo = l.peso < 0 ? fiosInib : fios;
+      let anterior = projetar(s.de.lat, s.de.lon, s.de.raio * sopro);
+      for (let k = 1; k <= TRECHOS_SINAPSE; k++) {
+        const p = k === TRECHOS_SINAPSE ? s.para : entre(s.de, s.para, k / TRECHOS_SINAPSE);
         const atual = projetar(p.lat, p.lon, p.raio * sopro);
         pontosDesenhados++;
-        const alpha = Math.min(1, Math.max(0, ((anterior.f + atual.f) / 2 - 0.74) * 1.2) * atividade * (neural ? 0.95 : 0.7) * reforco());
-        fios.add(anterior, atual, alpha);
+        const vis = Math.min(1, Math.max(0, ((anterior.f + atual.f) / 2 - 0.74) * 1.6));
+        if (vis > 0) grupo.add(anterior, atual, Math.min(1, (base + atividade * 0.85) * vis * reforco()));
         anterior = atual;
       }
     }
-    fios.pintar(cor, 0.8);
+    fios.pintar(cor, neural ? 0.9 : 0.7);
+    fiosInib.pintar(quente, neural ? 0.9 : 0.7);
 
     // sinais nascem nas ligações, na proporção do disparo real × peso
     if (perfil.particulas) {
@@ -520,17 +550,18 @@
     const quente = ACENTO;
     const ponto = (o) => projetarXYZ(o.cx * sopro, o.cy * sopro, o.cz * sopro);
 
-    // fios: um por ligação entre populações. Parado, fica o desenho fraco da
-    // rede (é um diagrama); disparando, acende na proporção do disparo × peso.
+    // fios: de NEURÔNIO a neurônio (30/11/2026: "deixe evidente as conexões
+    // entre um neurônio e outro"). Parado, fica o desenho da rede (é um
+    // diagrama); disparando, acende na proporção do disparo × peso.
     const fios = novoAgrupador(FAIXAS_FIO);
     const fiosInib = novoAgrupador(FAIXAS_FIO);
-    for (const l of rede.ligacoes) {
-      if (l.de === l.para) continue;
+    for (const s of rede.sinapses) {
+      const l = s.ligacao;
       const atividade = Math.min(1, l.de.taxa / 25) * Math.min(1, Math.abs(l.peso) * 4);
-      const a = ponto(l.de);
-      const b = ponto(l.para);
+      const a = ponto(s.de);
+      const b = ponto(s.para);
       pontosDesenhados += 2;
-      const alpha = Math.min(1, (0.05 + atividade * 0.8) * nevoa((a.f + b.f) / 2) * reforco());
+      const alpha = Math.min(1, (0.12 + atividade * 0.85) * nevoa((a.f + b.f) / 2) * reforco());
       (l.peso < 0 ? fiosInib : fios).add(a, b, alpha);
     }
     fios.pintar(cor, 0.7);
@@ -1022,6 +1053,7 @@
     // O x de cada placa do modelo camadas (para o teste conferir a ordem).
     placas: () => ({ ...placas }),
     neuronios: () => (rede ? rede.neuronios.length : 0),
+    sinapses: () => (rede ? rede.sinapses.length : 0),
     custo: () => ({
       fps: perfil.fps,
       fpsParado: perfil.parado,

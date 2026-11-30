@@ -62,7 +62,12 @@ const SENSORIAL = {
   CHUVA_VEM: [6, 50, 0.0002, 1800, "vai chover nas próximas horas"],
   FIM_DE_SEMANA: [6, 30, 0, 1, "sábado ou domingo"],
   EXPEDIENTE: [6, 30, 0, 1, "horário de trabalho ou estudo dele"],
-  DUVIDA:    [6, 30, 0.00005, 3600, "ela tem algo que quer saber de você"],
+  // 30/11/2026, 20:32: "ela não me perguntou nada ainda". A dúvida habituava
+  // (o pico passava de 16 Hz e caía antes de sustentar) e agora não habitua:
+  // vontade de saber não cansa sozinha. E a janela dela na frente é o melhor
+  // momento para perguntar: ele está olhando para ela.
+  DUVIDA:    [6, 30, 0, 1, "ela tem algo que quer saber de você (não habitua)"],
+  ABERTA:    [6, 40, 0.00005, 1800, "a janela dela está na frente"],
 };
 
 // ============================================================
@@ -263,7 +268,9 @@ const CONEXOES = [
   ["DUVIDA", "PERGUNTAR", 0.30, 0.6],
   ["CURIOSA", "PERGUNTAR", 0.20, 0.6],
   ["LAZER", "PERGUNTAR", 0.06, 0.6],
-  ["FOCO", "PERGUNTAR", -0.45, 0.6],
+  // Era −0,45: no Claude (que conta como trabalho) ela nunca perguntava. O
+  // horário de trabalho que ele disser (EXPEDIENTE) é que segura de verdade.
+  ["FOCO", "PERGUNTAR", -0.20, 0.6],
   ["PRESSA", "PERGUNTAR", -0.30, 0.6],
   ["RESPEITO", "PERGUNTAR", -0.30, 0.6],
   ["CONVERSA", "PERGUNTAR", -0.20, 0.6],
@@ -290,6 +297,9 @@ const CONEXOES = [
   ["TELA", "GASTOS", -0.45, 0.6],
   ["TELA", "CHUVA", -0.45, 0.6],
   ["TELA", "PERGUNTAR", -0.60, 0.6],
+  ["ABERTA", "PERGUNTAR", 0.15, 0.6],
+  ["ABERTA", "CURIOSA", 0.05, 0.6],
+  ["ABERTA", "ATENTA", 0.10, 0.6],
 ];
 
 // Aprendizado: o que estava acontecendo quando ela tomou a iniciativa passa a

@@ -303,6 +303,28 @@ laco(41000);
 assert.ok([...chamadas.cores].some((c) => c.includes("rgba(120,255,190")), "o neurônio que nasceu acende com o anel");
 void arcosAntes;
 
+// 30/11/2026: "sempre que as redes neurais aumentarem, mude elas também nos
+// hologramas" e "deixe evidente as conexões entre um neurônio e outro".
+{
+  const base = menteReal.paraEsfera();
+  window.esfera.rede({ ...base, linguagem: { ocultos: 24, intencoes: 20, pensouEm: 0 } });
+  assert.strictEqual(window.esfera.neuronios(), menteReal.rede.N + 44, "a rede de linguagem entra na esfera");
+  window.esfera.rede({ ...base, linguagem: { ocultos: 32, intencoes: 20, pensouEm: 0 } });
+  assert.strictEqual(window.esfera.neuronios(), menteReal.rede.N + 52, "a linguagem cresceu 8 ocultos: a esfera também");
+  const ligacoesEntrePopulacoes = base.topologia.ligacoes.filter(([a, b, w]) => a !== b && Math.abs(w) >= 0.04).length + 1;
+  assert.ok(window.esfera.sinapses() >= ligacoesEntrePopulacoes * 2 - 2, `sinapses de neurônio a neurônio: ${window.esfera.sinapses()}`);
+  // parada, a rede continua com as ligações à vista (não só quando dispara)
+  window.esfera.rede({ ...base, disparos: base.disparos.map(() => 0), linguagem: { ocultos: 32, intencoes: 20, pensouEm: 0 } });
+  for (const m of ["holografica", "neural", "camadas"]) {
+    window.esfera.modelo(m);
+    const antes = chamadas.segmentos;
+    laco(42000 + m.length);
+    assert.ok(chamadas.segmentos - antes > 150, `${m}: as ligações sumiram com a rede parada (${chamadas.segmentos - antes})`);
+  }
+  window.esfera.modelo("holografica");
+  window.esfera.rede(base);
+}
+
 // --- modelos da esfera (Configurações › Aparência) -------------------------
 assert.deepStrictEqual(window.esfera.modelos(), ["holografica", "neural", "camadas"]);
 const medirModelo = (m, t) => {
