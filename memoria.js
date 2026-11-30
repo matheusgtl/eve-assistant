@@ -185,6 +185,9 @@ function limparLink(bruto) {
 /// Ela escreve essa seção no conteúdo E manda `relacionado` — saíam duas
 /// seções iguais no fim da nota. Agora a seção é uma só, e quem a escreve é o
 /// anotar, juntando as duas fontes.
+// As mesmas palavras de conversa de achaNota.js, em raiz de 4 (a da busca antiga).
+const RAIZES_DE_CONVERSA = new Set(["hora", "temp", "cont", "piad", "bele", "pode", "noit", "tard", "obri", "vale", "cert", "lega"]);
+
 /// A ordem no índice que viaja no prompt: o que é dele antes do resto.
 function prioridadeNoIndice(nome) {
   if (nome === "fatos/perfil-matheus" || /^fatos\/perfil/.test(nome)) return 0;
@@ -196,13 +199,13 @@ function prioridadeNoIndice(nome) {
 }
 
 /// O `quando` para o índice: sem "ele perguntar sobre" (que toda nota diz) e
-/// com até 115 caracteres, cortado no fim de uma palavra.
+/// com até 100 caracteres, cortado no fim de uma palavra.
 function quandoCurto(quando) {
   let q = String(quando || "")
     .replace(/^(quando |sempre que )?precisar (saber|do|da|de|dos|das)?\s*/i, "")
     .replace(/^(quando |sempre que )?(ele |eu )?(perguntar|falar|citar|pedir|contar|mencionar|quiser|disser)( sobre| de| do| da| dos| das| para| pra| que| se| o que| quem| como)?\s+/i, "")
     .trim();
-  if (q.length > 115) q = q.slice(0, 115).replace(/\s+\S*$/, "") + "…";
+  if (q.length > 100) q = q.slice(0, 100).replace(/\s+\S*$/, "") + "…";
   return q;
 }
 
@@ -505,7 +508,7 @@ class Memoria {
     // 30/11/2026, 14:59: 37 notas, 4.960 caracteres de índice, teto de 3.600 —
     // e a ordem alfabética cortava justo as notas sobre ele (fatos/notion-*),
     // os processos e o mapa do Notion. Agora as linhas vêm sem o começo que
-    // toda nota repete ("ele perguntar sobre"), com até 115 caracteres, e na
+    // toda nota repete ("ele perguntar sobre"), com até 100 caracteres, e na
     // ordem do que mais importa: os fatos dele primeiro; aprendizados (que já
     // têm bloco próprio no prompt) e as notas que o código gera por último.
     const itens = [...(await this.indice())].sort((a, b) => prioridadeNoIndice(a.nome) - prioridadeNoIndice(b.nome) || a.nome.localeCompare(b.nome));
@@ -662,8 +665,9 @@ class Memoria {
           continue;
         }
         if (!lida) continue;
-        const forte = raizes.some((r) => lida.forte.has(r));
-        if (forte || (a.rede >= 0.6 && a.bm25 >= 2)) escolhidas.push({ nome: a.nome, pontos: Math.round(a.pontos * 10), conteudo: lida.limpo });
+        // Raiz de 4 (a antiga) ou a da rede (5 letras, e palavra de 2 como "fé").
+        const forte = a.forte || raizes.some((r) => !RAIZES_DE_CONVERSA.has(r) && lida.forte.has(r));
+        if (forte || (a.assunto && a.rede >= 0.6 && a.bm25 >= 2)) escolhidas.push({ nome: a.nome, pontos: Math.round(a.pontos * 10), conteudo: lida.limpo });
       }
       if (escolhidas.length || !anteriores.length) return cortarNoOrcamento(escolhidas, orcamento);
     }

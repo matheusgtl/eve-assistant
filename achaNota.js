@@ -46,6 +46,15 @@ const VAZIAS = new Set(
     "de do da em no na um os as ou se eu me te ta vc oq pq so la ai ja to tu ne mim").split(" ")
 );
 
+// Palavras de conversa que não dizem o assunto: contam para ordenar, mas não
+// bastam para abrir uma nota ("bom dia", "que horas são?", "me conta uma
+// piada", "como está o tempo?" abriam a agenda, a rotina, os gastos e a
+// linha do tempo; 30/11/2026).
+const DE_CONVERSA = new Set(
+  ("dia dias bom boa bons noite tarde manha pode podes ser beleza hora horas tempo conta conte contar piada " +
+    "tudo bem certo legal show joia blz obrigado obrigada valeu ola tchau ok okay sim nao claro favor sao").split(" ")
+);
+
 function palavrasDe(texto) {
   // 2 letras contam ("fé"): as vazias curtas estão na lista acima.
   return normalizar(texto).split(" ").filter((p) => p.length >= 2 && !VAZIAS.has(p));
@@ -221,6 +230,9 @@ class AchaNota {
         campos: [[n.quando, 3], [n.titulo, 3], [n.nome.split("/").pop().replace(/-/g, " "), 2], [n.corpo, 1]],
       }))
     );
+    // O que cada nota diz de si (quando, título, nome): a trava da memória
+    // só abre nota que divide uma raiz destas com a pergunta.
+    this.fortes = notas.map((n) => new Set(palavrasDe(`${n.quando} ${n.titulo} ${n.nome.split("/").pop().replace(/-/g, " ")}`).map(raiz)));
     this.rede = new RedeDeNotas(this.nomes, { semente });
     const rng = semeado(semente + 1);
     this.dados = [];
@@ -264,11 +276,13 @@ class AchaNota {
     const p = this.pronta && pesoRede > 0 ? this.rede.prever(pergunta) : this.nomes.map(() => 0);
     const maxP = Math.max(...p, 1e-9);
     const usaRede = this.pronta && pesoRede > 0;
+    // A pergunta tem alguma palavra de assunto (não só "que horas são?").
+    const assunto = palavrasDe(pergunta).some((w) => !DE_CONVERSA.has(w));
     return this.nomes
       .map((nome, i) => {
         const l = maxLex ? lex[i] / maxLex : 0;
         const r = usaRede ? p[i] / maxP : 0;
-        return { nome, bm25: lex[i], rede: p[i], pontos: prior[i] * (usaRede ? (1 - pesoRede) * l + pesoRede * r : l) };
+        return { nome, bm25: lex[i], rede: p[i], assunto, forte: palavrasDe(pergunta).some((w) => !DE_CONVERSA.has(w) && this.fortes[i].has(raiz(w))), pontos: prior[i] * (usaRede ? (1 - pesoRede) * l + pesoRede * r : l) };
       })
       .sort((a, b) => b.pontos - a.pontos)
       .slice(0, maximo);

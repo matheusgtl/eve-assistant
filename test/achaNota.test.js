@@ -74,7 +74,7 @@ const nota = (quando, corpo) => `---\nquando: ${quando}\natualizado: 2026-11-30\
     const abertas = await memoria.relevantes("quem é o Marcelo?");
     assert.strictEqual(abertas[0]?.nome, "fatos/amigos", `a memória abre a nota pela rede: ${abertas.map((n) => n.nome)}`);
     assert.match(abertas[0].conteudo, /melhor amigo/, "com o texto da nota");
-    for (const q of ["oi, tudo bem?", "valeu", "kkkkk", "bom dia"]) {
+    for (const q of ["oi, tudo bem?", "valeu", "kkkkk", "bom dia", "que horas são?", "me conta uma piada", "beleza, pode ser"]) {
       assert.deepStrictEqual(await memoria.relevantes(q), [], `conversa à toa não abre nada: ${q}`);
     }
     // A guarda de nota parecida (soIndice) continua na busca por raiz.
