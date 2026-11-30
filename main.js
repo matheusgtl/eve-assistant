@@ -57,6 +57,7 @@ const { gerarGlossario, gerarTravas } = require("./glossario.js");
 const { Honestidade } = require("./honestidade.js");
 const { Notion } = require("./notion.js");
 const { Navegador } = require("./navegador.js");
+const { AchaNota } = require("./achaNota.js");
 const seletorDeFerramentas = require("./seletor.js");
 const notionCofre = require("./notionCofre.js");
 const web = require("./web.js");
@@ -1153,6 +1154,7 @@ function iniciarMemoria() {
     .then(() => aprendizados.gerarMapa())
     .then(() => atualizarIndiceAprendizados())
     .then(() => atualizarIndiceMemoria())
+    .then(() => treinarBuscaDeNotas("abertura"))
     .catch((err) => log("memória: não consegui preparar o cofre:", err.message));
 
   // As skills moram no mesmo cofre, numa pasta à parte — e a memória foi
@@ -1713,6 +1715,7 @@ async function turnoDoAgente(s, { userText, textoParaAgente, canal, ferramentasD
   // O que o agente usou de fato ensina a rede das ferramentas.
   try {
     s.ferramentasAnteriores = [...ferramentasDoTurno];
+    if (ferramentasDoTurno.includes("anotar_memoria")) treinarBuscaDepois("nota anotada");
     if (s.pediuMaisFerramentas) s.escolhaDeFerramentas = { nomes: null, familias: null, motivo: "o pedido anterior precisou de todas" };
     if (seletor?.aprender(userText, ferramentasDoTurno, { faltou: s.pediuMaisFerramentas, todas: !escolhaDeFerramentas.nomes })) {
       salvarSeletorDepois();
@@ -2155,6 +2158,7 @@ function copiarNotionParaOCofre(motivo) {
     .then(async (r) => {
       fs.writeFileSync(notionCopiaPath(), JSON.stringify({ ultima: Date.now(), esquema: notionCofre.ESQUEMA, resumo: r }));
       await atualizarIndiceMemoria();
+      if (r.copiadas) treinarBuscaDepois("Notion copiado");
       if (pediu || r.copiadas) {
         send("ev:notice", {
           message:
@@ -2186,6 +2190,35 @@ function copiarNotionSeVelho() {
   if (esquema && esquema !== notionCofre.ESQUEMA) return copiarNotionParaOCofre("o nome das notas mudou");
   if (Date.now() - notionCofre.ultimaCopia(notionCopiaPath()) < NOTION_COPIA_INTERVALO) return;
   copiarNotionParaOCofre("abertura, última cópia com mais de 12 h");
+}
+
+// A rede que acha a nota de cada pergunta (achaNota.js): lê o cofre e
+// aprende com ele. Treina em segundo plano, em pedaços, sem travar a janela;
+// enquanto treina, vale a rede anterior (ou a busca por raiz).
+let treinoDeBusca = null;
+let treinoDeBuscaDepois = null;
+async function treinarBuscaDeNotas(motivo) {
+  if (!memoria) return;
+  if (treinoDeBusca) return treinoDeBusca;
+  const t0 = Date.now();
+  treinoDeBusca = (async () => {
+    try {
+      const notas = await memoria.notasParaRede();
+      const acha = await new AchaNota(notas).treinar({ ceder: () => new Promise((r) => setImmediate(r)) });
+      memoria.usarRede(acha);
+      log(`busca de notas: rede treinada com ${notas.length} notas e ${acha.dados.length} exemplos em ${Date.now() - t0} ms (${motivo})`);
+    } catch (err) {
+      log("busca de notas: o treino falhou, fica a busca por raiz:", err.message);
+    } finally {
+      treinoDeBusca = null;
+    }
+  })();
+  return treinoDeBusca;
+}
+/// O cofre mudou (nota anotada, Notion copiado): treina de novo daqui a um minuto.
+function treinarBuscaDepois(motivo) {
+  clearTimeout(treinoDeBuscaDepois);
+  treinoDeBuscaDepois = setTimeout(() => treinarBuscaDeNotas(motivo), 60_000);
 }
 
 // A rede que escolhe as ferramentas de cada pedido (seletor.js).

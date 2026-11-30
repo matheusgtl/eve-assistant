@@ -185,6 +185,24 @@ function limparLink(bruto) {
 /// Ela escreve essa seção no conteúdo E manda `relacionado` — saíam duas
 /// seções iguais no fim da nota. Agora a seção é uma só, e quem a escreve é o
 /// anotar, juntando as duas fontes.
+/// O orçamento é em caracteres e é TOTAL: a segunda nota recebe o que a
+/// primeira deixou, cortada no fim de uma linha.
+function cortarNoOrcamento(escolhidas, orcamento) {
+  const saida = [];
+  let resta = orcamento;
+  for (const p of escolhidas) {
+    if (resta < 300) break;
+    let texto = p.conteudo;
+    if (texto.length > resta) {
+      texto = texto.slice(0, resta);
+      texto = texto.slice(0, Math.max(texto.lastIndexOf("\n"), 200)) + "\n[…]";
+    }
+    resta -= texto.length;
+    saida.push({ nome: p.nome, conteudo: texto, pontos: p.pontos });
+  }
+  return saida;
+}
+
 /// O texto de uma página do Notion copiada sem o que a cópia acrescenta
 /// (título, "Copiada do Notion", seção Anotações) e sem links e listas de
 /// páginas: o que sobra é o que ele escreveu. Página que é só índice fica vazia.
@@ -538,6 +556,28 @@ class Memoria {
     return arquivos.map((f) => ({ nome: `notion/paginas/${f.replace(/\.md$/, "")}`, quando: "" }));
   }
 
+  /// As notas que a rede de busca (achaNota.js) aprende: as do índice e as
+  /// páginas do Notion que têm texto dele (as que são só índice ficam fora).
+  async notasParaRede() {
+    const itens = [...(await this.indice()), ...(await this.paginasDoNotion())];
+    const notas = [];
+    for (const item of itens) {
+      let lida;
+      try {
+        lida = await this.paraBusca(item);
+      } catch {
+        continue;
+      }
+      if (!lida) continue;
+      const notion = item.nome.startsWith("notion/paginas/");
+      if (notion && textoProprio(lida.limpo).length < 40) continue;
+      const titulo = (lida.limpo.match(/^#\s+(.+)$/m) || [])[1] || "";
+      const corpo = notion ? textoProprio(lida.limpo) : lida.limpo.replace(/^#\s+.+$/m, "");
+      notas.push({ nome: item.nome, quando: lida.quando || item.quando || "", titulo, corpo });
+    }
+    return notas;
+  }
+
   /// O que a busca precisa de uma nota, guardado por data de modificação:
   /// com o Notion copiado são centenas de notas, lidas a cada pergunta.
   async paraBusca(item) {
@@ -558,6 +598,7 @@ class Memoria {
     const novo = {
       mtime,
       limpo,
+      quando,
       forte: new Set(raizesDe(`${quando} ${path.basename(item.nome)} ${(limpo.match(/^#\s+(.+)$/m) || [])[1] || ""}`)),
       fraco: new Set(raizesDe(limpo)),
     };
@@ -565,8 +606,36 @@ class Memoria {
     return novo;
   }
 
+  /// A rede que acha a nota (achaNota.js), treinada pelo main com este cofre.
+  /// Sem ela (ou antes de terminar o treino), vale a busca por raiz.
+  usarRede(acha) {
+    this.acha = acha;
+  }
+
   async relevantes(pergunta, { anteriores = [], maximo = 2, orcamento = TETO_NOTAS_ABERTAS, soIndice = false } = {}) {
     const raizes = raizesDe(pergunta);
+    if (this.acha?.pronta && !soIndice) {
+      // 30/11/2026: a rede ordena (scripts/medir-busca.js: 33 de 42 na 1ª e
+      // 37 entre as 2, contra 32 e 35 da busca por raiz). A trava é a de
+      // sempre: só abre nota que tem palavra da pergunta no `quando`, no
+      // título ou no nome, ou que a rede tem certeza e tem palavra em comum
+      // ("valeu" e "oi, tudo bem?" não abrem nada).
+      const doIndice = new Map((await this.indice()).map((i) => [i.nome, i]));
+      const escolhidas = [];
+      for (const a of this.acha.achar(pergunta, { maximo: maximo + 3 })) {
+        if (escolhidas.length >= maximo) break;
+        let lida;
+        try {
+          lida = await this.paraBusca(doIndice.get(a.nome) || { nome: a.nome });
+        } catch {
+          continue;
+        }
+        if (!lida) continue;
+        const forte = raizes.some((r) => lida.forte.has(r));
+        if (forte || (a.rede >= 0.6 && a.bm25 >= 2)) escolhidas.push({ nome: a.nome, pontos: Math.round(a.pontos * 10), conteudo: lida.limpo });
+      }
+      if (escolhidas.length || !anteriores.length) return cortarNoOrcamento(escolhidas, orcamento);
+    }
     // soIndice: a guarda de nota parecida só compara com as notas DELA; as
     // páginas do Notion ocupariam as vagas e esconderiam a parecida de verdade.
     const itens = [...(await this.indice()), ...(soIndice ? [] : await this.paginasDoNotion())];
@@ -595,21 +664,7 @@ class Memoria {
     if (!escolhidas.length && anteriores.length) {
       escolhidas = pontuadas.filter((p) => anteriores.includes(p.nome)).slice(0, maximo);
     }
-    // O orçamento é em caracteres e é TOTAL: a segunda nota recebe o que a
-    // primeira deixou, cortada no fim de uma linha.
-    const saida = [];
-    let resta = orcamento;
-    for (const p of escolhidas) {
-      if (resta < 300) break;
-      let texto = p.conteudo;
-      if (texto.length > resta) {
-        texto = texto.slice(0, resta);
-        texto = texto.slice(0, Math.max(texto.lastIndexOf("\n"), 200)) + "\n[…]";
-      }
-      resta -= texto.length;
-      saida.push({ nome: p.nome, conteudo: texto, pontos: p.pontos });
-    }
-    return saida;
+    return cortarNoOrcamento(escolhidas, orcamento);
   }
 
   /// A fila de leitura do Notion copiado (filaDoNotion.js), uma por cofre.
