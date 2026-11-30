@@ -178,6 +178,7 @@ function gruposDeTravas() {
         "**A memória não se apaga:** toda reescrita guarda backup.",
         "Texto novo que apagaria parte da nota antiga é juntado a ela: tudo o que a nota dizia fica, e o novo entra no fim. Só o texto de outro assunto (menos de 25% em comum) é recusado.",
         "`write_file` e `edit_file` não gravam no cofre: o caminho é `anotar_memoria`.",
+        "**Leitura do Notion contada pelo código:** cada página do cofre que ela abre entra na conta (\"7 de 137 páginas\") e a resposta diz a próxima que falta. Reler a mesma em menos de 20 minutos volta com aviso, e 5 páginas sem anotar fato trazem um lembrete.",
         "Nota duplicada não nasce: se já existe uma sobre o assunto, ela reescreve aquela.",
         "**Sistemas aprendidos** (`sistemas/`): a exploração só segue links do mesmo endereço (nunca botão, sair, arquivo nem outro site), aprende um registro por tela (`/clientes/1` e `/2` são a mesma) e não guarda as linhas das tabelas. Reaprender guarda `.bak` e mantém a seção Anotações.",
       ],

@@ -864,6 +864,14 @@ const executors = {
   async read_file({ filepath }) {
     try {
       const full = resolverLeitura(filepath);
+      // 29/11/2026, 23:26: as páginas do Notion no cofre lidas por read_file
+      // (e copiadas para /tmp) para fugir do aviso de releitura. Elas passam
+      // pela memória, que conta e diz a próxima.
+      const notionNoCofre = ctx.memoria?.pasta && path.join(path.resolve(ctx.memoria.pasta), "notion", "paginas") + path.sep;
+      if (notionNoCofre && full.startsWith(notionNoCofre) && full.endsWith(".md")) {
+        const r = await ctx.memoria.consultar(path.relative(path.resolve(ctx.memoria.pasta), full).split(path.sep).join("/"));
+        return r.erro ? { error: r.erro } : r;
+      }
       const info = await fs.stat(full);
       if (info.isDirectory()) {
         return { error: "isso é uma pasta, não um arquivo", use: "list_directory" };
@@ -1313,7 +1321,12 @@ const executors = {
       // hora, sem ir ao Notion.
       if (id && !/[,;\s]/.test(String(id).trim()) && ctx.notionDoCofre) {
         const doCofre = await ctx.notionDoCofre(idDeNotion(id) || id);
-        if (doCofre) return doCofre;
+        if (doCofre) {
+          // A leitura pelo id também conta na fila (filaDoNotion.js).
+          const extra = ctx.memoria?.filaDoNotion?.().registrar(doCofre.nota);
+          if (!extra) return doCofre;
+          return { ...doCofre, ...extra, texto: extra.relida ? doCofre.texto.slice(0, 400) + "…" : doCofre.texto };
+        }
       }
       const n = new Notion(ctx.notionKey?.() || null);
       // Vários ids de uma vez (até 5): "ler tudo" eram 16 passos para 12

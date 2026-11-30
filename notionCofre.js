@@ -37,7 +37,11 @@ const PAUSA_MS = 350; // o Notion aceita ~3 pedidos por segundo
 // 29/11/2026, 17:55: 165 páginas copiadas e 161 arquivos. O nome usava o
 // COMEÇO do id, e o começo é igual entre páginas criadas juntas (13 dele
 // começam com 27fea19b): dois "📁" viravam o mesmo arquivo. O FIM é que muda.
-const ESQUEMA = 2;
+// 29/11/2026, 23:25 (esquema 3): a pasta ("📁") listava as páginas de dentro
+// por id do Notion, sem o nome da nota no cofre, e ela relia a pasta sem
+// conseguir chegar às páginas. Agora cada linha leva o link da nota. Os nomes
+// do esquema 2 continuam valendo.
+const ESQUEMA = 3;
 const curto = (id) => String(id || "").replace(/-/g, "").slice(-8);
 const semHifen = (id) => String(id || "").replace(/-/g, "");
 
@@ -96,6 +100,18 @@ async function copiarNotion({ notion, memoria, onDebug = () => {}, onProgresso =
   const tituloDaBase = (item) => (item.base ? basePorId.get(semHifen(item.base)) : undefined);
   const noMapa = [];
   const hoje = new Date().toISOString().slice(0, 10);
+  // O nome de cada nota, antes de copiar: a pasta precisa dos nomes das
+  // páginas de dentro para ligar a elas. Nome do esquema 2 em diante fica.
+  const notaPorId = new Map();
+  for (const item of itens) {
+    const antes = atual.get(item.id);
+    notaPorId.set(semHifen(item.id), antes && antes.esquema >= 2 ? antes.nota : notaDa(item, tituloDaBase(item)));
+  }
+  const comLinks = (texto) =>
+    texto.replace(/\s*\(id ([0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12})\)/gi, (todo, id) => {
+      const nota = notaPorId.get(semHifen(id));
+      return nota ? ` → [[${nota}]]` : todo;
+    });
 
   for (const [i, item] of itens.entries()) {
     const antes = atual.get(item.id);
@@ -116,7 +132,7 @@ async function copiarNotion({ notion, memoria, onDebug = () => {}, onProgresso =
       // A nota mantém o nome que já tinha, mesmo se o título mudou no
       // Notion: os links [[...]] para ela continuam valendo. Exceto a do nome
       // antigo (esquema 1), que podia estar dividindo o arquivo com outra.
-      const nota = antes?.esquema === ESQUEMA ? antes.nota : notaDa(item, tituloDaBase(item));
+      const nota = notaPorId.get(semHifen(item.id));
       const base = tituloDaBase(item);
       const corpo = [
         "---",
@@ -134,7 +150,7 @@ async function copiarNotion({ notion, memoria, onDebug = () => {}, onProgresso =
         "",
         // Senha ou chave que ele tenha escrito no Notion não entra no cofre
         // (e por isso nunca chega ao provedor pelo prompt).
-        redigir(texto),
+        redigir(comLinks(texto)),
         lida.cortado ? "\n*(A página é maior: isto é o começo.)*" : "",
         "",
         anotacoesDe(antes?.texto),
@@ -164,10 +180,11 @@ async function copiarNotion({ notion, memoria, onDebug = () => {}, onProgresso =
 /// O mapa: a porta de entrada, e a única nota do Notion no índice. Os títulos
 /// estão no corpo para a pergunta certa achar o mapa pelas palavras.
 async function gravarMapa(memoria, itens, hoje) {
-  const linhas = itens
-    .slice()
-    .sort((a, b) => a.titulo.localeCompare(b.titulo))
-    .map((i) => `- [[${i.nota}|${i.titulo.replace(/[\]|]/g, " ")}]] — ${i.tipo}, editada em ${String(i.editado).slice(0, 10)}`);
+  const linha = (i) => `- [[${i.nota}|${i.titulo.replace(/[\]|]/g, " ").trim() || "(sem título)"}]] — ${i.tipo}, editada em ${String(i.editado).slice(0, 10)}`;
+  const ordenadas = itens.slice().sort((a, b) => a.titulo.localeCompare(b.titulo));
+  // As pastas (bases) vão para o fim: só listam as páginas, que já estão acima.
+  const paginas = ordenadas.filter((i) => i.tipo !== "base").map(linha);
+  const pastas = ordenadas.filter((i) => i.tipo === "base").map(linha);
   const texto = [
     "---",
     "quando: ele perguntar sobre a vida dele, os dias, os planos, os hobbies, os gostos ou o que ele anotou no Notion",
@@ -182,8 +199,9 @@ async function gravarMapa(memoria, itens, hoje) {
     "",
     "## Páginas",
     "",
-    ...linhas,
+    ...paginas,
     "",
+    ...(pastas.length ? ["## Pastas", "", "Só listam as páginas de dentro (que já estão acima).", "", ...pastas, ""] : []),
   ].join("\n");
   await memoria.gravarGerada(MAPA + ".md", texto);
 }

@@ -175,6 +175,13 @@ Num pedido longo o histórico de DENTRO do pedido também encolhe: os resultados
 
 Também: `nome: "fatos/x"` sem `pasta` ia para `processos/fatos-x`; a pasta do nome agora vale.
 
+**A fila de leitura é do código (29/11/2026, 23:25).** No terceiro teste ela não errou nada, mas releu as mesmas ~20 pastas ("📁", "💭") cinco, seis vezes cada, pelo `consultar_memoria`, pelo `read_file` e copiando para `/tmp`, e a nota de progresso DELA dizia "90 páginas lidas": foram 7 páginas de verdade e nenhum fato anotado. Duas causas: a pasta listava as páginas de dentro só pelo id do Notion, sem o nome da nota no cofre, então ela não tinha como chegar às páginas; e quem contava era ela. Agora:
+
+- a pasta liga a cada página de dentro (`→ [[notion/paginas/…]]`), e o mapa põe as pastas no fim, numa seção própria (esquema 3 do `notionCofre.js`, que recopia sozinho na abertura);
+- toda leitura de página do cofre (`consultar_memoria`, `read_file`, `notion` pelo id ou pelo nome da nota) passa por `filaDoNotion.js`, que devolve `leitura`: quantas de quantas páginas já foram lidas (as pastas não contam), e a `proxima` que falta, na ordem do mapa;
+- reler a mesma página em menos de 20 minutos volta com aviso e só o começo do texto; 5 páginas sem anotar fato trazem um `lembrete`;
+- o que foi lido fica em `<cofre>/notion/.lidas.json`, e página editada depois de lida volta para a fila. A skill `/conhecer-matheus` segue a `proxima` e não grava mais progresso. `test/fila-notion.test.js`.
+
 ## Contexto de cada conversa
 
 **Resultado de ferramenta antigo encolhe (29/11/2026).** Ele sentiu que "conversamos pouco e ela já perdeu o contexto". O log mostrou por quê: dois pedidos com 29 leituras de tela pelo navegador, de até 12 mil caracteres cada, guardadas inteiras no histórico. Só o último pedido passava dos 100 mil caracteres do teto, e a poda, que corta pelo começo, jogou fora tudo o que vocês tinham dito. Agora, a cada pergunta nova, o resultado de cada ferramenta dos pedidos ANTERIORES fica com os primeiros 1.500 caracteres (url, título, o que voltou) e uma marca de encurtado; o pedido em andamento fica inteiro. Vale para as três APIs (`encolherAntigos` no `brains.js`) e para toda ferramenta, não só o navegador: uma busca antiga também ocupava 4 mil caracteres para sempre. A leitura de tela do navegador também caiu de 12 para 6 mil caracteres.

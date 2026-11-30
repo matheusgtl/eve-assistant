@@ -15,6 +15,7 @@
 // escrevesse no Obsidian ficaria invisível para ela. Assim não há sincronia
 // para quebrar — a pasta é a verdade.
 
+const { FilaDoNotion } = require("./filaDoNotion.js");
 const fs = require("node:fs");
 const fsp = require("node:fs/promises");
 const os = require("node:os");
@@ -595,7 +596,25 @@ class Memoria {
 
   /// Lê um documento. Aceita o nome com ou sem pasta e com ou sem .md, porque
   /// o modelo vai errar isso — e errar aqui não pode virar "não encontrei".
+  /// A fila de leitura do Notion copiado (filaDoNotion.js), uma por cofre.
+  filaDoNotion() {
+    if (!this._fila || this._fila.raiz !== this.pasta) this._fila = new FilaDoNotion(this.pasta);
+    return this._fila;
+  }
+
+  /// Toda leitura de página do Notion copiado passa pela fila: quantas já
+  /// foram, qual é a próxima, e o aviso de quem relê (29/11/2026, 23:25).
   async consultar(nome) {
+    const r = await this.lerDocumento(nome);
+    if (r?.erro || r?.leitura || typeof r?.nome !== "string") return r;
+    if (r.nome === "notion/mapa-do-notion") return { ...r, leitura: this.filaDoNotion().estado() };
+    if (!r.nome.startsWith("notion/paginas/")) return r;
+    const extra = this.filaDoNotion().registrar(r.nome);
+    const conteudo = extra.relida ? r.conteudo.slice(0, 400) + "…" : r.conteudo;
+    return { ...r, conteudo, ...extra, aviso: [r.aviso, extra.aviso].filter(Boolean).join(" ") || undefined };
+  }
+
+  async lerDocumento(nome) {
     const pedido = (nome || "").trim().replace(/\.md$/, "");
     if (!pedido) return { erro: "diga qual documento" };
 
@@ -626,7 +645,7 @@ class Memoria {
     if (!alvo && /^notion\/paginas\//i.test(pedido)) {
       const achadas = await this.procurarPaginaDoNotion(pedido.slice("notion/paginas/".length));
       if (achadas.length === 1) {
-        const lida = await this.consultar(achadas[0]);
+        const lida = await this.lerDocumento(achadas[0]);
         return { ...lida, aviso: `"${pedido}" não existe; esta é "${achadas[0]}". Use os nomes exatos do mapa.` };
       }
       return {
@@ -708,6 +727,7 @@ class Memoria {
     }
 
     const subpasta = /^fatos/i.test(pasta) ? "fatos" : /^aprend/i.test(pasta) ? "aprendizados" : "processos";
+    if (subpasta === "fatos") this._fila?.anotou();
     // O nome não repete a pasta: "fatos/fatos-perfil" vira "fatos/perfil".
     const slug = apelido(String(nome).replace(new RegExp(`^${subpasta}[-/\\s]+`, "i"), ""));
     const arquivo = path.join(subpasta, slug + ".md");

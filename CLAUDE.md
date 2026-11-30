@@ -25,7 +25,7 @@ Não abra o app (`npm start`) sem pedido. O teste de sistema mede esta máquina.
 - `gastos.js`, `calculo.js`, `calendario.js`, `lembretes.js`, `web.js`, `pdf.js`, `sistema.js`, `tts.js`
 - `navegador.js`: janela de navegador dela com login persistente (`persist:navegador`, criada em `abaDoNavegador()` no main); abre, lê, clica, digita e aprende sistemas web para `<cofre>/sistemas/`. Clique que muda dado espera o sim; senha é dele
 - `notion.js`: lê o Notion dele (só leitura); a chave fica em Ajustes › Conexões (`notionKey`)
-- `notionCofre.js`: copia o Notion inteiro para `<cofre>/notion/` pelo código, em segundo plano (abertura com mais de 12 h, chave nova, "tudo"); só relê o que mudou. Só o mapa entra no índice; as páginas entram pelo `relevantes`
+- `notionCofre.js`: copia o Notion inteiro para `<cofre>/notion/` pelo código, em segundo plano (abertura com mais de 12 h, chave nova, "tudo"); só relê o que mudou. Só o mapa entra no índice; as páginas entram pelo `relevantes`. `filaDoNotion.js` conta o que ela leu delas e devolve a próxima (`<cofre>/notion/.lidas.json`)
 - `native/*.swift`: escuta, PDF e Calendário
 - `esfera.js`, `index.html` e `interface.js` na **raiz** são cópias ignoradas: edite as de `renderer/`
 
