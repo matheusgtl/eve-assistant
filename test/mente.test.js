@@ -553,6 +553,12 @@ teste("perguntar: sem medo, uma pergunta de cada vez, sem repetir a respondida",
   decidir(ini, fatosPausa({ pergunta: { id: "musica", texto: "?" } }), {}, "PERGUNTAR");
   assert.strictEqual(ini.resposta("agora não", hora(15, 1)).tema, "musica");
   assert.strictEqual(ini.perguntadas.musica.pulada, true);
+  // 30/11/2026, 20:48: ela pediu para repetir a cidade e o "Londrina" seguinte
+  // foi para os agentes. Reaberta, a próxima fala ainda é a resposta.
+  const m2 = new Mente();
+  m2.esperarResposta("cidade", hora(15));
+  assert.strictEqual(m2.ouviu("Londrina", hora(15, 1)).tema, "cidade");
+  assert.strictEqual(m2.ouviu("e aí", hora(15, 2)), null, "só a próxima fala");
 });
 
 teste("perguntar com o Claude na frente: devagar, mas pergunta; no expediente, não", () => {

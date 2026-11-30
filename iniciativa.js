@@ -273,6 +273,13 @@ class Iniciativa {
     return { motor: p.motor, recompensa, contexto: p.contexto, tema: p.tema || null };
   }
 
+  /// Ela pediu para ele repetir ("não achei essa cidade"): a próxima fala
+  /// dele, em até 10 min, ainda é resposta àquela pergunta. 30/11/2026,
+  /// 20:48: o "Londrina" seguinte foi para os agentes e a cidade não gravou.
+  reabrir(tema, agora = Date.now()) {
+    if (tema) this.pendente = { motor: "PERGUNTAR", em: agora, contexto: {}, tema };
+  }
+
   /// A pergunta foi respondida (ou ele não quis responder): não volta.
   respondeu(tema, { pulada = false } = {}, agora = Date.now()) {
     if (!tema) return;
@@ -356,6 +363,11 @@ class Mente {
       else if (r.recompensa >= 1) this.sentidos.pulsar("AGRADECE", agora, 2 * MIN);
     }
     return r;
+  }
+
+  /// Ela precisa que ele repita a resposta (iniciativa.reabrir).
+  esperarResposta(tema, agora = Date.now()) {
+    this.iniciativa.reabrir(tema, agora);
   }
 
   /// Ele respondeu (ou não quis responder) a uma pergunta dela.

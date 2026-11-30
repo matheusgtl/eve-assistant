@@ -2477,12 +2477,15 @@ async function responderPerguntaDela(tema, texto) {
   if (lida.cidade) {
     let local = null;
     try {
-      local = await clima.acharCidade(lida.cidade);
+      local = await clima.acharCidade(lida.cidade, lida.estado);
     } catch (err) {
       log("clima: não achei a cidade:", err.message);
       return { resposta: "Não consegui confirmar a cidade agora (parece que estou sem internet). Te pergunto de novo mais tarde." };
     }
-    if (!local) return { resposta: `Não achei uma cidade chamada “${lida.cidade}”. Pode escrever de novo, com o estado se ajudar?` };
+    if (!local) {
+      mente.esperarResposta(tema); // a próxima fala dele ainda é a cidade
+      return { resposta: `Não achei uma cidade chamada “${lida.cidade}”. Pode escrever só o nome dela?` };
+    }
     const cfg = loadConfig();
     cfg.cidade = local.nome;
     cfg.local = { nome: local.nome, regiao: local.regiao, lat: local.lat, lon: local.lon };

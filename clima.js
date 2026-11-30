@@ -26,14 +26,31 @@ async function pegar(url) {
   }
 }
 
-/// "Londrina" → {nome, regiao, pais, lat, lon} ou null (cidade não achada).
-async function acharCidade(nome) {
+const UF = {
+  ac: "acre", al: "alagoas", ap: "amapa", am: "amazonas", ba: "bahia", ce: "ceara", df: "distrito federal",
+  es: "espirito santo", go: "goias", ma: "maranhao", mt: "mato grosso", ms: "mato grosso do sul", mg: "minas gerais",
+  pa: "para", pb: "paraiba", pr: "parana", pe: "pernambuco", pi: "piaui", rj: "rio de janeiro", rn: "rio grande do norte",
+  rs: "rio grande do sul", ro: "rondonia", rr: "roraima", sc: "santa catarina", sp: "sao paulo", se: "sergipe", to: "tocantins",
+};
+const semAcento = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+
+/// Entre os achados, o do estado que ele disse ("Paraná", "PR"); sem estado,
+/// o primeiro (o Open-Meteo já ordena por população).
+function escolherCidade(resultados, estado) {
+  const lista = (resultados || []).filter((r) => Number.isFinite(r.latitude) && Number.isFinite(r.longitude));
+  if (!lista.length) return null;
+  const e = semAcento(estado);
+  const alvo = UF[e] || e;
+  const r = (alvo && lista.find((x) => semAcento(x.admin1) === alvo || semAcento(x.country) === alvo)) || lista[0];
+  return { nome: r.name, regiao: r.admin1 || "", pais: r.country || "", lat: r.latitude, lon: r.longitude };
+}
+
+/// "Londrina" (+ "Paraná") → {nome, regiao, pais, lat, lon} ou null.
+async function acharCidade(nome, estado = "") {
   const q = encodeURIComponent(String(nome || "").trim());
   if (!q) return null;
-  const d = await pegar(`https://geocoding-api.open-meteo.com/v1/search?name=${q}&count=1&language=pt&format=json`);
-  const r = d?.results?.[0];
-  if (!r || !Number.isFinite(r.latitude) || !Number.isFinite(r.longitude)) return null;
-  return { nome: r.name, regiao: r.admin1 || "", pais: r.country || "", lat: r.latitude, lon: r.longitude };
+  const d = await pegar(`https://geocoding-api.open-meteo.com/v1/search?name=${q}&count=10&language=pt&format=json`);
+  return escolherCidade(d?.results, estado);
 }
 
 /// As próximas horas de chuva para as coordenadas.
@@ -62,4 +79,4 @@ function proximaChuva(dados, agora = Date.now()) {
   return null;
 }
 
-module.exports = { acharCidade, previsao, proximaChuva, CHANCE_MIN, MM_MIN, HORAS };
+module.exports = { acharCidade, escolherCidade, previsao, proximaChuva, CHANCE_MIN, MM_MIN, HORAS };

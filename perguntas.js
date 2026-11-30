@@ -111,13 +111,20 @@ function lerResposta(id, texto) {
   if (id === "cidade") {
     // O nome sai do jeito que ele escreveu; quem confirma que existe é a
     // previsão do tempo (clima.js), no main, antes de gravar.
-    const nome = t
-      .replace(/^(?:eu\s+)?(?:estou|to|tô|moro|fico|vivo)\s+(?:em|no|na)\s+/i, "")
-      .replace(/^(?:em|no|na)\s+/i, "")
+    // 30/11/2026, 20:48: "eu sou de londrina - paraná" virou a cidade inteira.
+    // Agora "sou de", "aqui é" e afins saem, e o estado depois de "-", "," ou
+    // "/" vira dica para escolher entre cidades de mesmo nome.
+    const limpo = t
+      .replace(/^(?:eu\s+)?(?:sou|estou|to|tô|moro|fico|vivo|t[oô]\s+morando|estou\s+morando)\s+(?:de|em|no|na|do|da)\s+/i, "")
+      .replace(/^(?:aqui\s+(?:é|e)|é|e|em|no|na|de)\s+/i, "")
       .replace(/[.!?]+$/, "")
       .trim();
+    // Resposta comprida não é nome de cidade (com estado, cabe em 8 palavras).
+    if (limpo.split(/\s+/).length > 8) return null;
+    const [nome, ...resto] = limpo.split(/\s*(?:[-–,\/]|\()\s*/);
+    const estado = resto.join(" ").replace(/\)$/, "").trim();
     if (!nome || nome.length > 60 || nome.split(/\s+/).length > 6) return null;
-    return { cidade: nome };
+    return { cidade: nome.trim(), ...(estado ? { estado } : {}) };
   }
   return null;
 }

@@ -55,6 +55,26 @@ teste("cidade: tira o 'moro em' e deixa a confirmação para a previsão", () =>
   assert.strictEqual(lerResposta("cidade", "é uma longa história, morei em vários lugares e agora estou aqui de passagem"), null);
 });
 
+teste("cidade como ele respondeu de verdade: 'eu sou de londrina - paraná' (30/11/2026, 20:48)", () => {
+  assert.deepStrictEqual(lerResposta("cidade", "eu sou de londrina - paraná"), { cidade: "londrina", estado: "paraná" });
+  assert.deepStrictEqual(lerResposta("cidade", "moro em Curitiba, PR"), { cidade: "Curitiba", estado: "PR" });
+  assert.deepStrictEqual(lerResposta("cidade", "sou de São José (SC)"), { cidade: "São José", estado: "SC" });
+  assert.deepStrictEqual(lerResposta("cidade", "aqui é Maringá"), { cidade: "Maringá" });
+  assert.deepStrictEqual(lerResposta("cidade", "Londrina"), { cidade: "Londrina" });
+});
+
+teste("entre cidades de mesmo nome, vale o estado que ele disse (nome ou sigla)", () => {
+  const { escolherCidade } = require("../clima.js");
+  const achados = [
+    { name: "São José", admin1: "Santa Catarina", country: "Brasil", latitude: -27.6, longitude: -48.6 },
+    { name: "São José", admin1: "Paraná", country: "Brasil", latitude: -25.5, longitude: -49.2 },
+  ];
+  assert.strictEqual(escolherCidade(achados, "PR").regiao, "Paraná");
+  assert.strictEqual(escolherCidade(achados, "paraná").regiao, "Paraná");
+  assert.strictEqual(escolherCidade(achados, "").regiao, "Santa Catarina", "sem estado: o primeiro");
+  assert.strictEqual(escolherCidade([], "PR"), null);
+});
+
 teste("'prefiro não dizer' não insiste; pergunta de conhecer vai para os agentes com nota", () => {
   assert.deepStrictEqual(lerResposta("orcamento", "prefiro não dizer"), { pular: true });
   assert.deepStrictEqual(lerResposta("hobby", "não quero falar disso"), { pular: true });
