@@ -106,7 +106,8 @@ const chamar = async (nome, args) => JSON.parse(await ferramentas.runTool(nome, 
   const paraPrompt = await memoria.paraPrompt();
   const prompt = montarSystemPrompt({ memoria: paraPrompt });
   assert.match(prompt, /O QUE VOCÊ JÁ SABE/);
-  assert.match(prompt, /processos\/backup-das-fotos — ele pedir backup/);
+  // O índice leva o `quando` sem o começo que toda nota repete ("ele pedir").
+  assert.match(prompt, /processos\/backup-das-fotos — backup/);
   assert.ok(
     !/rsync/.test(prompt),
     "o CONTEÚDO do documento não pode entrar no prompt — é isso que estoura o orçamento"
@@ -131,6 +132,13 @@ const chamar = async (nome, args) => JSON.parse(await ferramentas.runTool(nome, 
     cheio.linhas.join("\n").length <= TETO_INDICE,
     `o índice estourou o teto: ${cheio.linhas.join("\n").length} > ${TETO_INDICE}`
   );
+  // 30/11/2026: a ordem alfabética cortava as notas sobre ele (fatos/notion-*,
+  // depois de "aprendizados/" e "CEREBRO"). Os fatos entram primeiro.
+  await fsp.writeFile(path.join(cofre, "fatos", "zz-ultimo-fato.md"), "---\nquando: ele perguntar do último fato\n---\n\n# Último\n");
+  memoria.cache = null;
+  const comFato = await memoria.paraPrompt();
+  assert.ok(comFato.linhas.some((l) => l.startsWith("- fatos/zz-ultimo-fato")), "fato entra antes dos processos que enchem o índice");
+  assert.ok(comFato.linhas.every((l) => l.length <= 2 + 60 + 3 + 116), "cada linha tem tamanho limitado");
   const promptCheio = montarSystemPrompt({ memoria: cheio });
   assert.match(
     promptCheio,

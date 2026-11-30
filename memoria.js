@@ -185,6 +185,27 @@ function limparLink(bruto) {
 /// Ela escreve essa seção no conteúdo E manda `relacionado` — saíam duas
 /// seções iguais no fim da nota. Agora a seção é uma só, e quem a escreve é o
 /// anotar, juntando as duas fontes.
+/// A ordem no índice que viaja no prompt: o que é dele antes do resto.
+function prioridadeNoIndice(nome) {
+  if (nome === "fatos/perfil-matheus" || /^fatos\/perfil/.test(nome)) return 0;
+  if (nome.startsWith("fatos/")) return 1;
+  if (nome.startsWith("processos/")) return 2;
+  if (nome.startsWith("notion/") || nome.startsWith("sistemas/")) return 3;
+  if (nome.startsWith("aprendizados/")) return 5;
+  return 4;
+}
+
+/// O `quando` para o índice: sem "ele perguntar sobre" (que toda nota diz) e
+/// com até 115 caracteres, cortado no fim de uma palavra.
+function quandoCurto(quando) {
+  let q = String(quando || "")
+    .replace(/^(quando |sempre que )?precisar (saber|do|da|de|dos|das)?\s*/i, "")
+    .replace(/^(quando |sempre que )?(ele |eu )?(perguntar|falar|citar|pedir|contar|mencionar|quiser|disser)( sobre| de| do| da| dos| das| para| pra| que| se| o que| quem| como)?\s+/i, "")
+    .trim();
+  if (q.length > 115) q = q.slice(0, 115).replace(/\s+\S*$/, "") + "…";
+  return q;
+}
+
 /// O orçamento é em caracteres e é TOTAL: a segunda nota recebe o que a
 /// primeira deixou, cortada no fim de uma linha.
 function cortarNoOrcamento(escolhidas, orcamento) {
@@ -481,11 +502,17 @@ class Memoria {
   /// As linhas do índice já cortadas no orçamento. Devolve também quantas
   /// ficaram de fora, para ela poder dizer a verdade em vez de supor.
   async paraPrompt() {
-    const itens = await this.indice();
+    // 30/11/2026, 14:59: 37 notas, 4.960 caracteres de índice, teto de 3.600 —
+    // e a ordem alfabética cortava justo as notas sobre ele (fatos/notion-*),
+    // os processos e o mapa do Notion. Agora as linhas vêm sem o começo que
+    // toda nota repete ("ele perguntar sobre"), com até 115 caracteres, e na
+    // ordem do que mais importa: os fatos dele primeiro; aprendizados (que já
+    // têm bloco próprio no prompt) e as notas que o código gera por último.
+    const itens = [...(await this.indice())].sort((a, b) => prioridadeNoIndice(a.nome) - prioridadeNoIndice(b.nome) || a.nome.localeCompare(b.nome));
     const linhas = [];
     let tamanho = 0;
     for (const item of itens) {
-      const linha = `- ${item.nome} — ${item.quando}`;
+      const linha = `- ${item.nome} — ${quandoCurto(item.quando)}`;
       if (tamanho + linha.length > TETO_INDICE) break;
       linhas.push(linha);
       tamanho += linha.length + 1;
@@ -572,7 +599,11 @@ class Memoria {
       const notion = item.nome.startsWith("notion/paginas/");
       if (notion && textoProprio(lida.limpo).length < 40) continue;
       const titulo = (lida.limpo.match(/^#\s+(.+)$/m) || [])[1] || "";
-      const corpo = notion ? textoProprio(lida.limpo) : lida.limpo.replace(/^#\s+.+$/m, "");
+      // Do link fica só o texto que aparece ("[[fatos/x|Santa Rosa]]" → "Santa
+      // Rosa"): o endereço de cada nota ligada não é assunto desta (30/11/2026,
+      // depois de ligar as notas, a busca caiu de 34 para 32 acertos).
+      const semEndereco = (t) => t.replace(/\[\[[^\]|]+\|([^\]]+)\]\]/g, "$1").replace(/\[\[[^\]]+\]\]/g, " ");
+      const corpo = semEndereco(notion ? textoProprio(lida.limpo) : lida.limpo.replace(/^#\s+.+$/m, ""));
       notas.push({ nome: item.nome, quando: lida.quando || item.quando || "", titulo, corpo });
     }
     return notas;
