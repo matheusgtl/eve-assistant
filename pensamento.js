@@ -12,8 +12,12 @@
 // conversa "fazer" o que não fez): a resposta local NUNCA é texto inventado.
 // Cada intenção é uma função que lê o dado de verdade e o põe em frase. Não há
 // intenção local que aja no mundo além dos AJUSTES DELA MESMA (voz e abrir
-// junto com o Mac, os dois desfeitos com um clique) — pedir,
-// criar, mandar, pesquisar, calcular: tudo isso é "outro" e vai para os agentes.
+// junto com o Mac, os dois desfeitos com um clique) e, desde 30/11/2026, do
+// LEMBRETE DELA (lembretes.js): ele pediu "quero que ela faça isso, em vez de
+// puxar pelos agentes". Lembrete só sai quando o CÓDIGO entende o pedido e a
+// hora (`pedidoDeLembrete`), a resposta diz o que lembretes.js gravou de
+// verdade, e "não era isso" apaga o lembrete. Mandar, apagar, pesquisar,
+// calcular, Calendário: tudo isso continua "outro" e vai para os agentes.
 //
 // Como ela se aperfeiçoa:
 //   • aprende com o agente — quando um agente resolve a pergunta com uma
@@ -30,6 +34,7 @@
 "use strict";
 
 const { Lembrancas } = require("./lembrancas.js");
+const { pedidoDeLembrete, naSegundaPessoa } = require("./lembretes.js");
 
 const VERSAO = 1;
 // A "intenção" de uma resposta de memória (aprendida com um agente).
@@ -63,6 +68,11 @@ const COBERTURA_MIN = 0.75;
 const AJUSTES = new Set(["silenciar", "voz", "login_ligar", "login_desligar"]);
 const COBERTURA_AJUSTE = 1;
 const LIMIAR_AJUSTE = 0.85;
+// O lembrete: o texto dele é livre ("tomar meu remédio"), então cobertura não
+// serve — quem segura é o leitor em código. Confiança mínima de 60%.
+const ACOES = new Set(["lembrar"]);
+const LIMIAR_ACAO_MIN = 0.6;
+const MAX_PALAVRAS_LEMBRETE = 24;
 const MAX_PALAVRAS = 12; // palavras com conteúdo (sem "a", "de", "por favor"...); eram 10
 const VAZIAS = new Set(
   "a o as os e de da do das dos em no na nos nas um uma uns umas que me te se pra pro para por favor voce vc ta esta estao eh e ai sexta feira oi ola ne ja agora so com sobre aqui la isso isto esse essa meu minha meus minhas".split(" ")
@@ -154,6 +164,16 @@ const SEMENTES = {
     "o que conversamos hoje", "quais conversas eu tenho", "mostra minhas conversas", "do que a gente falou",
     "nossas conversas recentes", "sobre o que falamos ultimamente",
   ],
+  // 30/11/2026: o lembrete dela, feito por ela (ver o topo). As frases daqui
+  // ensinam a rede; quem decide se dá para fazer é `pedidoDeLembrete`.
+  lembrar: [
+    "me lembra de comprar pao amanha", "me lembra de ligar pro joao as 15h", "cria um lembrete para segunda",
+    "me avisa daqui 5 minutos", "me avisa daqui 5 minutos para eu tomar meu remedio", "me lembra de tomar remedio as 22h",
+    "me lembra em meia hora de tirar a roupa da maquina", "me avisa em 10 minutos", "coloca um lembrete para amanha as 9",
+    "me lembra de pagar a fatura na segunda", "lembrete amanha as 8 reuniao", "me lembra de beber agua daqui 1 hora",
+    "me avisa as 7h", "me lembra amanha de levar o lixo", "poe um lembrete para as 18h", "cria um alarme pra daqui 20 minutos",
+    "me lembra de estudar as 19h", "me lembra de buscar a encomenda amanha", "me avisa daqui a 2 horas pra sair",
+  ],
   // As conversas simultâneas: em qual ela ainda está trabalhando.
   trabalhando: [
     "voce ainda esta trabalhando", "ja terminou", "o que voce esta fazendo agora", "esta ocupada",
@@ -161,7 +181,8 @@ const SEMENTES = {
     "ja acabou", "o que voce esta fazendo",
   ],
   outro: [
-    "me lembra de comprar pao amanha", "me lembra de ligar pro joao as 15h", "cria um lembrete para segunda",
+    "cancela o lembrete do pao", "apaga o lembrete de amanha", "muda o lembrete para as 10", "me lembra todo dia de beber agua",
+    "cria um lembrete no app lembretes", "marca no calendario amanha as 10", "lembra que eu gosto de cafe",
     "pesquisa sobre buracos negros", "procura o preco do iphone", "quem ganhou o jogo ontem", "o que e fotossintese",
     "abre o spotify", "abre o chrome", "fecha o safari", "cria um pdf com isso", "le esse pdf", "resume esse arquivo",
     "quanto eu gastei esse mes", "registra um gasto de 50 reais no mercado", "calcula 15 por cento de 340",
@@ -183,6 +204,9 @@ const FERRAMENTA_INTENCAO = {
   system_status: "sistema",
   list_reminders: "lembretes",
   listar_eventos: "agenda",
+  // O lembrete DELA (não o do app Lembretes, nem o Calendário): quando um
+  // agente cria um, a frase ensina a intenção, e da próxima vez é ela.
+  create_reminder: "lembrar",
 };
 
 const CORRECAO = /\b(pensa de novo|pergunta (pro|para o) agente|n[aã]o (foi|era|e|é) isso|n[aã]o perguntei|n[aã]o foi o que (eu )?(pedi|perguntei)|voc[eê] errou|errou|n[aã]o entendeu|entendeu errado|n[aã]o era essa|resposta errada)\b/i;
@@ -457,6 +481,17 @@ const RESPOSTAS = {
     const nomes = ocupadas.map((x) => `“${x.titulo}”`).join(", ");
     return `Ainda estou trabalhando em ${ocupadas.length === 1 ? "uma conversa" : `${ocupadas.length} conversas`}: ${nomes}. Aviso quando terminar.`;
   },
+  async lembrar(c) {
+    if (!c.criarLembrete) return null;
+    const pedido = pedidoDeLembrete(c.texto, new Date(c.agora));
+    if (!pedido) return null;
+    const r = c.criarLembrete({ texto: pedido.texto, quando: pedido.quando });
+    if (!r || !r.ok) return null; // erro: os agentes explicam
+    c.feito?.({ lembrete: r.id, novo: !r.jaExistia });
+    const oque = pedido.texto === "Lembrete" ? "" : `: ${naSegundaPessoa(pedido.texto[0].toLowerCase() + pedido.texto.slice(1))}`;
+    if (r.jaExistia) return `Esse lembrete já estava marcado para ${r.quando}${oque}.`;
+    return `Combinado. ${r.quando[0].toUpperCase() + r.quando.slice(1)} eu te aviso${oque}.`;
+  },
   async silenciar(c) {
     c.mudo(true);
     return "Certo, fico só no texto. Para voltar a falar, é só pedir.";
@@ -490,7 +525,7 @@ class Pensamento {
     for (const k of Object.keys(RESPOSTAS)) {
       const v = Number(valido ? salvo.limiares?.[k] : NaN);
       const inicio = AJUSTES.has(k) ? LIMIAR_AJUSTE : LIMIAR_INICIO;
-      const minimo = AJUSTES.has(k) ? LIMIAR_AJUSTE : LIMIAR_MIN;
+      const minimo = AJUSTES.has(k) ? LIMIAR_AJUSTE : ACOES.has(k) ? LIMIAR_ACAO_MIN : LIMIAR_MIN;
       // O padrão antigo (0,75) que nunca foi mexido desce para o novo; o que
       // subiu por correção dele continua onde está.
       const herdado = !AJUSTES.has(k) && Math.abs(v - LIMIAR_INICIO_ANTIGO) < 1e-9 ? LIMIAR_INICIO : v;
@@ -604,6 +639,8 @@ class Pensamento {
         this.contar("agentes", agora);
         return { acao: "agente", motivo: "correção", pergunta: anterior.texto };
       }
+      // O lembrete que ela criou sai junto: "não era isso" desfaz.
+      const desfazer = anterior.feito?.novo ? anterior.feito : null;
       this.limiares[anterior.intencao] = Math.min(LIMIAR_MAX, this.limiares[anterior.intencao] + 0.08);
       this.estatisticas.corrigidas++;
       const p = (this.estatisticas.porIntencao[anterior.intencao] ||= { locais: 0, corrigidas: 0 });
@@ -611,12 +648,12 @@ class Pensamento {
       this.aprenderExemplo(anterior.texto, "outro", "correção");
       this.aoEvento({ tipo: "corrigida", intencao: anterior.intencao, pergunta: anterior.texto, em: agora });
       this.contar("agentes", agora);
-      return { acao: "agente", motivo: "correção", pergunta: anterior.texto };
+      return { acao: "agente", motivo: "correção", pergunta: anterior.texto, ...(desfazer ? { desfazer } : {}) };
     }
     // A resposta local anterior não foi corrigida: um acerto, o limiar desce.
     if (this.ultimaLocal) {
       const k = this.ultimaLocal.intencao;
-      if (k !== LEMBRANCA) this.limiares[k] = Math.max(AJUSTES.has(k) ? LIMIAR_AJUSTE : LIMIAR_MIN, this.limiares[k] - 0.01);
+      if (k !== LEMBRANCA) this.limiares[k] = Math.max(AJUSTES.has(k) ? LIMIAR_AJUSTE : ACOES.has(k) ? LIMIAR_ACAO_MIN : LIMIAR_MIN, this.limiares[k] - 0.01);
       this.ultimaLocal = null;
     }
 
@@ -628,6 +665,14 @@ class Pensamento {
     let motivo = null;
     if (bloqueado) motivo = "esperando resposta a uma pergunta dela";
     else if (!palavras) motivo = "vazio";
+    else if (ACOES.has(intencao)) {
+      // A ação dela: o texto do lembrete é livre, então sem cobertura e com
+      // mais palavras; quem decide é o leitor em código.
+      if (palavras > MAX_PALAVRAS_LEMBRETE || t.length > 160) motivo = "longo demais";
+      else if (confianca < this.limiares[intencao]) motivo = "pouca confiança";
+      else if (confianca - segunda < MARGEM) motivo = "dúvida entre duas";
+      else if (!pedidoDeLembrete(t, new Date(agora))) motivo = "o código não entendeu o pedido ou a hora";
+    }
     else if (palavras > MAX_PALAVRAS || t.length > 120) motivo = "longo demais";
     else if (intencao === "outro" || !RESPOSTAS[intencao]) motivo = "não é dela";
     else if (confianca < this.limiares[intencao]) motivo = "pouca confiança";
@@ -661,8 +706,11 @@ class Pensamento {
       return decisao.lembranca.resposta;
     }
     let resposta = null;
+    let feito = null;
     try {
-      resposta = await RESPOSTAS[decisao.intencao]({ ...contexto, agora, linguagem: this.estado() });
+      resposta = await RESPOSTAS[decisao.intencao]({
+        ...contexto, agora, linguagem: this.estado(), texto: String(texto).trim(), feito: (f) => (feito = f),
+      });
     } catch (err) {
       this.log(`linguagem: ${decisao.intencao} falhou: ${err.message}`);
     }
@@ -674,7 +722,7 @@ class Pensamento {
     this.contar("locais", agora);
     const p = (this.estatisticas.porIntencao[decisao.intencao] ||= { locais: 0, corrigidas: 0 });
     p.locais++;
-    this.ultimaLocal = { texto: String(texto).trim(), intencao: decisao.intencao, em: agora };
+    this.ultimaLocal = { texto: String(texto).trim(), intencao: decisao.intencao, em: agora, feito };
     this.aoEvento({ tipo: "pensou", intencao: decisao.intencao, confianca: decisao.confianca, pergunta: String(texto).slice(0, 120), em: agora });
     return resposta;
   }
@@ -793,4 +841,5 @@ module.exports = {
   LEMBRANCA,
   Pensamento, RedeDeLinguagem, SEMENTES, RESPOSTAS, FERRAMENTA_INTENCAO, CORRECAO,
   normalizar, tracos, LIMIAR_INICIO, LIMIAR_MIN, LIMIAR_AJUSTE, AJUSTES, OCULTOS_INICIO, OCULTOS_MAX,
+  ACOES, LIMIAR_ACAO_MIN,
 };

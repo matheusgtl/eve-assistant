@@ -74,6 +74,13 @@ function madrugada(t) {
 // 30/11/2026: compromisso acende a 20 min e fica cheio a 5 min do começo.
 const COMPROMISSO_MIN = 20;
 const COMPROMISSO_CHEIO = 5;
+// 30/11/2026 (2ª leva): CPU alta conta depois de 3 min acima de 85%; o
+// lembrete dela acende 10 min antes; o orçamento a partir de 70% do limite;
+// a chuva com 50% de chance ou mais nas próximas horas.
+const CPU_ALTA_PCT = 85;
+const CPU_ALTA_MIN = 3;
+const LEMBRETE_MIN = 10;
+const OFFLINE_MIN = 1;
 // Disco: acende com menos de 15 GB livres e fica cheio com 5 GB.
 const DISCO_ACENDE_GB = 15;
 const DISCO_CHEIO_GB = 5;
@@ -122,8 +129,17 @@ class Sentidos {
   }
 
   /// leitura: {idleS, app, bateria: {porcento, estado} | null,
-  ///          agenda: proximoCompromisso() | null, disco: {livreGB} | null}
-  ler({ idleS = 0, app = null, bateria = null, agenda = null, disco = null } = {}, agora = Date.now()) {
+  ///          agenda: proximoCompromisso() | null, disco: {livreGB} | null,
+  ///          tela: {bloqueada, desde} | null, offlineDesde: ms | null,
+  ///          cpu: {altaDesde, porcento, top: {nome, porcento}} | null,
+  ///          lembrete: {texto, inicio} | null,
+  ///          orcamento: {gasto, limite} (reais) | null,
+  ///          chuva: {emMin, chance, mm, inicio, cidade} | null,
+  ///          expediente: {de, ate} (horas) | null, pergunta: {id, texto} | null}
+  ler({
+    idleS = 0, app = null, bateria = null, agenda = null, disco = null, tela = null, offlineDesde = null,
+    cpu = null, lembrete = null, orcamento = null, chuva = null, expediente = null, pergunta = null,
+  } = {}, agora = Date.now()) {
     if (this.ultimaConversa === null) this.ultimaConversa = agora; // primeira vez: sem "saudade" inventada
     const ativo = idleS < 60;
     const cat = categoria(app);
@@ -140,9 +156,13 @@ class Sentidos {
     else if (ativo && this.inicioSessao === null) this.inicioSessao = agora - idleS * 1000;
     const sessaoMin = this.inicioSessao === null ? 0 : (agora - this.inicioSessao) / MIN;
 
-    // longe e de volta
+    // longe e de volta. Tela bloqueada há 5 min já é "longe" (antes só com
+    // 20 min sem teclado e mouse).
+    const bloqueada = !!tela?.bloqueada;
+    const bloqueadaDesde = bloqueada && Number.isFinite(tela.desde) ? tela.desde : agora;
+    if (bloqueada && agora - bloqueadaDesde >= 5 * MIN && this.longeDesde === null) this.longeDesde = bloqueadaDesde;
     if (idleS >= 20 * 60 && this.longeDesde === null) this.longeDesde = agora - idleS * 1000;
-    if (idleS < 10 && this.longeDesde !== null) {
+    if (idleS < 10 && !bloqueada && this.longeDesde !== null) {
       const longeS = (agora - this.longeDesde) / 1000;
       this.volta = { em: agora, intensidade: limitar(0.4 + longeS / 7200, 0.4, 1), longeS };
       this.longeDesde = null;
@@ -162,6 +182,15 @@ class Sentidos {
     const faltaMin = agenda && Number.isFinite(agenda.inicio) ? (agenda.inicio - agora) / MIN : null;
     const compromisso = faltaMin !== null && faltaMin > 0 && faltaMin <= COMPROMISSO_MIN ? agenda : null;
     const livreGB = disco && Number.isFinite(disco.livreGB) ? disco.livreGB : null;
+    const offlineMin = Number.isFinite(offlineDesde) ? (agora - offlineDesde) / MIN : 0;
+    const cpuAltaMin = cpu && Number.isFinite(cpu.altaDesde) ? (agora - cpu.altaDesde) / MIN : 0;
+    const lembreteMin = lembrete && Number.isFinite(lembrete.inicio) ? (lembrete.inicio - agora) / MIN : null;
+    const fracao = orcamento && orcamento.limite > 0 && Number.isFinite(orcamento.gasto) ? orcamento.gasto / orcamento.limite : null;
+    const vaiChover = chuva && Number.isFinite(chuva.emMin) && Number.isFinite(chuva.chance) ? chuva : null;
+    const d = new Date(agora);
+    const fimDeSemana = d.getDay() === 0 || d.getDay() === 6;
+    const horaDec = d.getHours() + d.getMinutes() / 60;
+    const noExpediente = !!expediente && !fimDeSemana && horaDec >= expediente.de && horaDec < expediente.ate;
 
     const canais = {
       TRABALHO: ativo && cat === "TRABALHO" ? 1 : 0,
@@ -169,7 +198,7 @@ class Sentidos {
       SOCIAL: ativo && cat === "SOCIAL" ? 1 : 0,
       WEB: ativo && cat === "WEB" ? 1 : 0,
       ATIVIDADE: idleS < 10 ? 1 : idleS < 60 ? 0.5 : 0,
-      AUSENCIA: idleS >= 300 ? limitar(0.5 + (idleS - 300) / 600) : idleS >= 120 ? 0.3 : 0,
+      AUSENCIA: bloqueada ? 1 : idleS >= 300 ? limitar(0.5 + (idleS - 300) / 600) : idleS >= 120 ? 0.3 : 0,
       VOLTA: this.volta ? pulso(this.volta, 90_000) * this.volta.intensidade : 0,
       TROCAS: limitar((this.trocas.length - 4) / 8),
       MADRUGADA: madrugada(agora),
@@ -182,6 +211,15 @@ class Sentidos {
       SAUDADE: limitar((semConversaH - 24) / 24),
       COMPROMISSO: compromisso ? limitar((COMPROMISSO_MIN - faltaMin) / (COMPROMISSO_MIN - COMPROMISSO_CHEIO)) : 0,
       DISCO: livreGB === null ? 0 : limitar((DISCO_ACENDE_GB - livreGB) / (DISCO_ACENDE_GB - DISCO_CHEIO_GB)),
+      TELA: bloqueada ? 1 : 0,
+      OFFLINE: offlineMin >= OFFLINE_MIN ? 1 : 0,
+      CPU_ALTA: cpuAltaMin >= CPU_ALTA_MIN ? limitar(0.5 + (cpuAltaMin - CPU_ALTA_MIN) / 6) : 0,
+      LEMBRETE: lembreteMin !== null && lembreteMin > 0 && lembreteMin <= LEMBRETE_MIN ? limitar((LEMBRETE_MIN - lembreteMin) / 8 + 0.25) : 0,
+      ORCAMENTO: fracao === null ? 0 : limitar((fracao - 0.7) / 0.3),
+      CHUVA_VEM: vaiChover ? limitar((vaiChover.chance - 50) / 40) : 0,
+      FIM_DE_SEMANA: fimDeSemana ? 1 : 0,
+      EXPEDIENTE: noExpediente ? 1 : 0,
+      DUVIDA: pergunta ? 1 : 0,
     };
 
     // Os FATOS por trás dos canais: as frases de iniciativa.js usam estes
@@ -193,6 +231,16 @@ class Sentidos {
       primeiroDoDia: canais.MANHA > 0,
       compromisso: compromisso ? { ...compromisso, faltaMin } : null,
       discoLivreGB: livreGB,
+      telaBloqueada: bloqueada,
+      offlineMin,
+      cpuAltaMin,
+      cpuPorcento: cpu && Number.isFinite(cpu.porcento) ? cpu.porcento : null,
+      cpuTop: cpu?.top || null,
+      orcamento: fracao === null ? null : { gasto: orcamento.gasto, limite: orcamento.limite, fracao },
+      chuva: vaiChover,
+      noExpediente,
+      fimDeSemana,
+      pergunta: pergunta || null,
     };
     return canais;
   }
@@ -216,5 +264,5 @@ async function appDaFrente() {
 
 module.exports = {
   Sentidos, categoria, madrugada, diaDe, appDaFrente, proximoCompromisso, APPS, CHAMADAS,
-  COMPROMISSO_MIN, DISCO_ACENDE_GB,
+  COMPROMISSO_MIN, DISCO_ACENDE_GB, CPU_ALTA_PCT, CPU_ALTA_MIN, LEMBRETE_MIN, OFFLINE_MIN,
 };

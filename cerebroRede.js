@@ -62,6 +62,8 @@ function linhaDoEvento(e) {
       return `- ${h} — **aprendeu com o agente** a responder sozinha: “${e.pergunta}”`;
     case "lembrou":
       return `- ${h} — respondeu de memória, sem agente: “${e.pergunta}” (aprendido em “${e.de}”)`;
+    case "respondeu-pergunta":
+      return `- ${h} — você ${e.pulada ? "preferiu não responder" : "respondeu"} à pergunta dela (${e.tema})`;
     case "despertar":
       return `- ${h} — acordou: ${e.descricao}`;
     default:

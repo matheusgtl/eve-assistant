@@ -9,7 +9,7 @@
 // de microfone sempre aberto precisam concordar sobre o que está acontecendo —
 // se cada lado guardasse o seu palpite, divergiriam na primeira corrida.
 
-const { app, BrowserWindow, ipcMain, shell, globalShortcut, Notification, dialog, screen, Tray, Menu, nativeImage, powerMonitor } = require("electron");
+const { app, BrowserWindow, ipcMain, shell, globalShortcut, Notification, dialog, screen, Tray, Menu, nativeImage, powerMonitor, net } = require("electron");
 const { spawn, execFile } = require("node:child_process");
 const path = require("node:path");
 const fs = require("node:fs");
@@ -43,7 +43,9 @@ const sistema = require("./sistema.js");
 const { Mente } = require("./iniciativa.js");
 const { Pensamento } = require("./pensamento.js");
 const { CerebroRede } = require("./cerebroRede.js");
-const { appDaFrente, proximoCompromisso } = require("./sentidos.js");
+const { appDaFrente, proximoCompromisso, CPU_ALTA_PCT } = require("./sentidos.js");
+const clima = require("./clima.js");
+const perguntas = require("./perguntas.js");
 const { Lembretes, formatar: formatarQuando } = require("./lembretes.js");
 const { Memoria } = require("./memoria.js");
 const { Skills, PASTA: PASTA_SKILLS } = require("./skills.js");
@@ -1307,16 +1309,28 @@ async function ask(userText, canal = "texto") {
     log(`segredos: ${servico === "senha" ? "senha" : "chave"} colada no chat foi escondida antes de seguir`);
   }
   // A rede sabe que vocês conversaram; se era resposta a uma iniciativa, aprende.
+  let ouvida = null;
   try {
-    mente?.ouviu(userText);
+    ouvida = mente?.ouviu(userText) || null;
   } catch (err) {
     log("rede: não consegui registrar a conversa:", err.message);
+  }
+  // 30/11/2026: resposta a uma pergunta DELA (perguntas.js). O que é ajuste
+  // o código lê e grava; o resto vai para os agentes com a pergunta junto.
+  let notaDaPergunta = null;
+  if (ouvida?.motor === "PERGUNTAR" && ouvida.tema && ouvida.recompensa >= 0 && !userText.startsWith("/")) {
+    const feita = await responderPerguntaDela(ouvida.tema, userText);
+    if (feita?.resposta) {
+      responderLocal(userText, canal, feita.resposta, { intencao: `pergunta:${ouvida.tema}`, confianca: 1 });
+      return;
+    }
+    notaDaPergunta = perguntas.notaParaAgente(ouvida.tema, userText);
   }
 
   // O PENSAMENTO LOCAL (pensamento.js): a rede de linguagem dela responde o que
   // já sabe resolver em código, sem chamar os agentes. Bloqueado quando ela
   // está esperando um sim/não ou há arquivo anexado — isso é do agente.
-  let textoParaAgente = userText;
+  let textoParaAgente = notaDaPergunta || userText;
   // O MENU "/" (29/11/2026, como no Claude): "/comando o resto" chega com o
   // roteiro da skill já aberto, e vai direto para os agentes — skill é ação, e
   // o pensamento local só lê.
@@ -1349,6 +1363,11 @@ async function ask(userText, canal = "texto") {
         return;
       }
     } else if (decisao.pergunta) {
+      // "Não era isso" depois de um lembrete que ela criou sozinha: ele sai.
+      if (decisao.desfazer?.lembrete && lembretes) {
+        const r = lembretes.cancelar(decisao.desfazer.lembrete);
+        log(`pensamento: lembrete ${decisao.desfazer.lembrete} desfeito pela correção (${r.ok ? "ok" : r.erro})`);
+      }
       // "Não era isso": a pergunta original vai para os agentes, com a correção.
       textoParaAgente = `Eu tinha perguntado "${decisao.pergunta}" e a resposta automática não serviu. ${userText}`;
       log(`pensamento: corrigido (${decisao.motivo}); a pergunta original vai para os agentes`);
@@ -2288,6 +2307,8 @@ function contextoDoPensamento() {
     sistema: () => sistema.amostrar(),
     bateria: () => sistema.bateria(),
     lembretes: () => (lembretes ? lembretes.listar() : null),
+    // 30/11/2026: o lembrete DELA, criado pela rede sem agente (pensamento.js).
+    criarLembrete: (pedido) => (lembretes ? lembretes.criar(pedido) : null),
     agenda: async () => {
       if (!calendario) return null;
       return calendario.listar({});
@@ -2362,7 +2383,39 @@ let menteTimer = null;
 let menteLeitura = {
   app: null, appEm: 0, bateria: null, bateriaEm: 0, salvoEm: 0,
   agenda: null, agendaEm: 0, agendaDesligada: false, disco: null, discoEm: 0,
+  // 30/11/2026 (2ª leva)
+  tela: { bloqueada: false, desde: null }, offlineDesde: null, redeEm: 0,
+  cpu: { altaDesde: null, porcento: null, top: null }, cpuEm: 0, cpuTicks: null,
+  orcamento: null, orcamentoEm: 0, chuva: null, chuvaEm: 0,
 };
+
+/// CPU da rede, com os SEUS contadores: o `sistema.cpuPorcento` guarda a
+/// leitura anterior do painel, e duas pessoas lendo o mesmo contador
+/// encurtariam a janela uma da outra.
+function cpuDaRede() {
+  let ocupado = 0;
+  let total = 0;
+  for (const c of os.cpus()) {
+    const t = c.times;
+    ocupado += t.user + t.nice + t.sys + t.irq;
+    total += t.user + t.nice + t.sys + t.irq + t.idle;
+  }
+  const antes = menteLeitura.cpuTicks;
+  menteLeitura.cpuTicks = { ocupado, total };
+  if (!antes || total <= antes.total) return null;
+  return Math.max(0, Math.min(100, ((ocupado - antes.ocupado) / (total - antes.total)) * 100));
+}
+
+/// O processo que mais usa CPU agora: "Google Chrome Helper", 78.
+function quemPesa() {
+  return new Promise((resolve) => {
+    require("node:child_process").execFile("/bin/ps", ["-Aceo", "pcpu=,comm=", "-r"], { timeout: 3000 }, (err, out) => {
+      const linha = err ? "" : String(out).split("\n").map((l) => l.trim()).find(Boolean) || "";
+      const m = linha.match(/^([\d.]+)\s+(.+)$/);
+      resolve(m ? { porcento: Number(m[1]), nome: m[2] } : null);
+    });
+  });
+}
 const redePath = () => path.join(app.getPath("userData"), "rede.json");
 
 function salvarMente() {
@@ -2384,6 +2437,50 @@ function lembretesNasProximasHoras(horas = 12) {
     const t = new Date(l.iso).getTime();
     return t >= agora && t - agora <= horas * 3_600_000;
   }).length;
+}
+
+/// Ele respondeu a uma pergunta dela. Devolve {resposta} quando o código
+/// resolveu sozinho (ajuste gravado, ou ele não quis responder), ou null.
+async function responderPerguntaDela(tema, texto) {
+  const lida = perguntas.lerResposta(tema, texto);
+  const tipo = perguntas.PERGUNTAS.find((p) => p.id === tema)?.tipo;
+  if (lida?.pular) {
+    mente.respondeuPergunta(tema, { pulada: true });
+    return { resposta: "Tudo bem, não pergunto mais isso." };
+  }
+  if (tipo !== "ajuste") {
+    mente.respondeuPergunta(tema); // vai para os agentes anotarem; não pergunta de novo
+    return null;
+  }
+  if (!lida) return null; // o agente entende e, se faltar algo, pergunta
+  if (lida.cidade) {
+    let local = null;
+    try {
+      local = await clima.acharCidade(lida.cidade);
+    } catch (err) {
+      log("clima: não achei a cidade:", err.message);
+      return { resposta: "Não consegui confirmar a cidade agora (parece que estou sem internet). Te pergunto de novo mais tarde." };
+    }
+    if (!local) return { resposta: `Não achei uma cidade chamada “${lida.cidade}”. Pode escrever de novo, com o estado se ajudar?` };
+    const cfg = loadConfig();
+    cfg.cidade = local.nome;
+    cfg.local = { nome: local.nome, regiao: local.regiao, lat: local.lat, lon: local.lon };
+    saveConfig(cfg);
+    menteLeitura.chuvaEm = 0; // olha a previsão já no próximo segundo
+    mente.respondeuPergunta(tema);
+    log(`perguntas: cidade = ${local.nome}${local.regiao ? `, ${local.regiao}` : ""}`);
+    return { resposta: `Anotado: ${local.nome}${local.regiao ? `, ${local.regiao}` : ""}. Quando for chover aí, eu te aviso.` };
+  }
+  if (lida.ajuste) {
+    const cfg = loadConfig();
+    Object.assign(cfg, lida.ajuste);
+    saveConfig(cfg);
+    menteLeitura.orcamentoEm = 0;
+    mente.respondeuPergunta(tema);
+    log(`perguntas: ${tema} = ${JSON.stringify(lida.ajuste)}`);
+    return { resposta: lida.frase };
+  }
+  return null;
 }
 
 /// A mensagem que a rede decidiu (e as travas deixaram) mandar.
@@ -2432,11 +2529,61 @@ async function tiqueDaMente() {
     sistema.disco().then((d) => (menteLeitura.disco = d)).catch(() => {});
   }
   const cfg = loadConfig();
+  // 30/11/2026 (2ª leva). Internet a cada 30 s (o Electron sabe sem sair do Mac).
+  if (agora - menteLeitura.redeEm > 30_000) {
+    menteLeitura.redeEm = agora;
+    let online = true;
+    try {
+      online = net.isOnline();
+    } catch {}
+    if (online) menteLeitura.offlineDesde = null;
+    else if (!menteLeitura.offlineDesde) menteLeitura.offlineDesde = agora;
+  }
+  // CPU a cada 30 s; quem pesa, só quando já está alta.
+  if (agora - menteLeitura.cpuEm > 30_000) {
+    menteLeitura.cpuEm = agora;
+    const pct = cpuDaRede();
+    if (pct !== null) {
+      const c = menteLeitura.cpu;
+      c.porcento = pct;
+      if (pct >= CPU_ALTA_PCT) {
+        if (!c.altaDesde) c.altaDesde = agora;
+        if (agora - c.altaDesde >= 3 * 60_000) quemPesa().then((t) => (c.top = t)).catch(() => {});
+      } else {
+        c.altaDesde = null;
+        c.top = null;
+      }
+    }
+  }
+  // Orçamento a cada 30 min (o livro de gastos mora no cofre).
+  if (memoria?.pasta && Number(cfg.orcamentoMensal) > 0 && agora - menteLeitura.orcamentoEm > 30 * 60_000) {
+    menteLeitura.orcamentoEm = agora;
+    new Gastos({ pasta: memoria.pasta }).gastoDoMes(new Date(agora))
+      .then((gasto) => (menteLeitura.orcamento = { gasto, limite: Number(cfg.orcamentoMensal) }))
+      .catch((err) => log("rede: não li os gastos do mês:", err.message));
+  } else if (!(Number(cfg.orcamentoMensal) > 0)) menteLeitura.orcamento = null;
+  // Chuva a cada 30 min, só com a cidade que ele disse.
+  if (cfg.local && Number.isFinite(cfg.local.lat) && agora - menteLeitura.chuvaEm > 30 * 60_000) {
+    menteLeitura.chuvaEm = agora;
+    clima.previsao(cfg.local.lat, cfg.local.lon)
+      .then((d) => {
+        const c = clima.proximaChuva(d, Date.now());
+        menteLeitura.chuva = c ? { ...c, cidade: cfg.local.nome } : null;
+      })
+      .catch(() => (menteLeitura.chuva = null)); // sem internet: o sentido fica apagado
+  }
+  // O próximo lembrete dela.
+  const proximoLembrete = lembretes?.listar?.()[0];
   try {
     const decisao = mente.tique(
       {
         idleS: powerMonitor.getSystemIdleTime(), app: menteLeitura.app, bateria: menteLeitura.bateria,
         agenda: menteLeitura.agenda, disco: menteLeitura.disco,
+        tela: menteLeitura.tela, offlineDesde: menteLeitura.offlineDesde, cpu: menteLeitura.cpu,
+        lembrete: proximoLembrete ? { texto: proximoLembrete.texto, inicio: Date.parse(proximoLembrete.iso) } : null,
+        orcamento: menteLeitura.orcamento, chuva: menteLeitura.chuva,
+        expediente: cfg.expediente || null,
+        config: { cidade: cfg.cidade, orcamentoMensal: cfg.orcamentoMensal, expediente: cfg.expediente },
       },
       {
         ligada: cfg.iniciativa !== false,
@@ -2470,6 +2617,22 @@ function iniciarMente() {
     salvo = JSON.parse(fs.readFileSync(redePath(), "utf8"));
   } catch {}
   mente = new Mente(salvo, { log, aoEvento: registrarNoCerebro });
+  // 30/11/2026: tela bloqueada e Mac dormindo, na hora (antes só se sabia
+  // depois de 20 min sem teclado e mouse).
+  if (!menteLeitura.telaOuvida) {
+    menteLeitura.telaOuvida = true;
+    const bloquear = () => {
+      if (!menteLeitura.tela.bloqueada) menteLeitura.tela = { bloqueada: true, desde: Date.now() };
+    };
+    const desbloquear = () => (menteLeitura.tela = { bloqueada: false, desde: null });
+    powerMonitor.on("lock-screen", bloquear);
+    powerMonitor.on("suspend", bloquear);
+    powerMonitor.on("unlock-screen", desbloquear);
+    powerMonitor.on("resume", () => {
+      // Acordou da suspensão: a tela pode continuar bloqueada até ele entrar.
+      if (powerMonitor.getSystemIdleState?.(1) !== "locked") desbloquear();
+    });
+  }
   menteLeitura.salvoEm = Date.now();
   log("rede:", mente.rede.descrever());
   menteLeitura.cerebroEm = Date.now() - 9 * 60_000; // o REDE.md sai um minuto depois de abrir

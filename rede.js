@@ -53,6 +53,16 @@ const SENSORIAL = {
   // por trás (Calendário e df), no fim para não mudar o sorteio da rede antiga.
   COMPROMISSO: [6, 60, 0, 1, "um compromisso da agenda está chegando (não habitua)"],
   DISCO:     [6, 40, 0.0002, 1800, "o disco está quase cheio"],
+  // 30/11/2026 (2ª leva), "pode fazer todos":
+  TELA:      [6, 60, 0, 1, "tela bloqueada ou Mac dormindo (não habitua)"],
+  OFFLINE:   [6, 50, 0, 1, "a internet caiu (não habitua)"],
+  CPU_ALTA:  [6, 50, 0.0001, 900, "a CPU está no talo há minutos"],
+  LEMBRETE:  [6, 50, 0, 1, "um lembrete dela vai tocar logo"],
+  ORCAMENTO: [6, 40, 0.0001, 3600, "os gastos do mês chegando no limite que ele deu"],
+  CHUVA_VEM: [6, 50, 0.0002, 1800, "vai chover nas próximas horas"],
+  FIM_DE_SEMANA: [6, 30, 0, 1, "sábado ou domingo"],
+  EXPEDIENTE: [6, 30, 0, 1, "horário de trabalho ou estudo dele"],
+  DUVIDA:    [6, 30, 0.00005, 3600, "ela tem algo que quer saber de você"],
 };
 
 // ============================================================
@@ -90,14 +100,23 @@ const MOTORES = [
   ["PAPO", 10, 80, 0.02, 5.0], //     puxar conversa depois de muito tempo
   ["AGENDA", 10, 40, 0.03, 3.0], //   avisar do compromisso que está chegando
   ["ESPACO", 10, 80, 0.02, 5.0], //   avisar que o disco está enchendo
+  ["INTERNET", 10, 50, 0.03, 4.0], // avisar que a internet caiu
+  ["PESADO", 10, 80, 0.02, 5.0], //   avisar de quem está pesando o Mac
+  ["GASTOS", 10, 80, 0.02, 5.0], //   avisar do orçamento do mês
+  ["CHUVA", 10, 60, 0.03, 4.0], //    avisar que vai chover
+  ["PERGUNTAR", 10, 80, 0.02, 5.0], // perguntar algo para te conhecer
 ];
-const DECISOES = new Set(["PAUSA", "DORMIR", "SAUDAR", "AVISAR", "PAPO", "AGENDA", "ESPACO"]);
+const DECISOES = new Set([
+  "PAUSA", "DORMIR", "SAUDAR", "AVISAR", "PAPO", "AGENDA", "ESPACO", "INTERNET", "PESADO", "GASTOS", "CHUVA", "PERGUNTAR",
+]);
 
 const ROTULOS = {
   ATENTA: "atenta", CONCENTRADA: "concentrada", ANIMADA: "animada", SERENA: "serena",
   PREOCUPADA: "preocupada", SAUDOSA_M: "com saudade",
   PAUSA: "sugerir pausa", DORMIR: "mandar dormir", SAUDAR: "cumprimentar",
   AVISAR: "avisar do Mac", PAPO: "puxar conversa", AGENDA: "avisar da agenda", ESPACO: "avisar do disco",
+  INTERNET: "avisar da internet", PESADO: "avisar do Mac pesado", GASTOS: "avisar dos gastos", CHUVA: "avisar da chuva",
+  PERGUNTAR: "perguntar",
   ALERTA: "alerta", FOCO: "foco", CUIDADO: "cuidado", CURIOSA: "curiosidade",
   SAUDOSA: "saudade", CALMA: "calma", RECEIO: "receio", RESPEITO: "respeito", INIB: "inibição", PRESSA: "pressa",
 };
@@ -213,6 +232,64 @@ const CONEXOES = [
   ["RECEIO", "ESPACO", -0.25, 0.6],
   ["AUSENCIA", "ESPACO", -0.45, 0.6],
   ["CONVERSA", "ESPACO", -0.25, 0.6],
+
+  // 30/11/2026 (2ª leva): tela, internet, CPU, lembrete, orçamento, chuva,
+  // fim de semana, expediente e a vontade de perguntar.
+  ["TELA", "RESPEITO", 0.16, 0.6],
+  ["OFFLINE", "ALERTA", 0.05, 0.6],
+  ["OFFLINE", "INTERNET", 0.45, 0.6],
+  ["CPU_ALTA", "ALERTA", 0.04, 0.6],
+  ["CPU_ALTA", "PESADO", 0.45, 0.6],
+  ["FOCO", "PESADO", -0.08, 0.6], //      compilando, CPU alta é normal
+  // Lembrete chegando: ela fica atenta e não puxa assunto (quem avisa é o
+  // próprio lembrete, na hora). Pela PRESSA acenderia a vontade de AGENDA.
+  ["LEMBRETE", "ATENTA", 0.15, 0.6],
+  ["LEMBRETE", "PAPO", -0.35, 0.6],
+  ["LEMBRETE", "PERGUNTAR", -0.30, 0.6],
+  ["ORCAMENTO", "CUIDADO", 0.03, 0.6],
+  ["ORCAMENTO", "GASTOS", 0.45, 0.6],
+  ["CHUVA_VEM", "CHUVA", 0.45, 0.6],
+  ["CHUVA_VEM", "ALERTA", 0.03, 0.6],
+  ["FIM_DE_SEMANA", "CALMA", 0.04, 0.6],
+  ["FIM_DE_SEMANA", "CURIOSA", 0.04, 0.6],
+  ["FIM_DE_SEMANA", "PERGUNTAR", 0.08, 0.6],
+  ["EXPEDIENTE", "FOCO", 0.05, 0.6],
+  ["EXPEDIENTE", "RESPEITO", 0.03, 0.6],
+  ["EXPEDIENTE", "PERGUNTAR", -0.20, 0.6],
+  ["EXPEDIENTE", "PAPO", -0.15, 0.6],
+  // Perguntar: a dúvida e a curiosidade puxam; foco, pressa e respeito seguram.
+  // O RECEIO não segura (pedido dele: "sem medo de me fazer perguntas").
+  ["DUVIDA", "CURIOSA", 0.05, 0.6],
+  ["DUVIDA", "PERGUNTAR", 0.30, 0.6],
+  ["CURIOSA", "PERGUNTAR", 0.20, 0.6],
+  ["LAZER", "PERGUNTAR", 0.06, 0.6],
+  ["FOCO", "PERGUNTAR", -0.45, 0.6],
+  ["PRESSA", "PERGUNTAR", -0.30, 0.6],
+  ["RESPEITO", "PERGUNTAR", -0.30, 0.6],
+  ["CONVERSA", "PERGUNTAR", -0.20, 0.6],
+  // respeito, longe e tela bloqueada seguram os avisos novos
+  ["RESPEITO", "INTERNET", -0.10, 0.6],
+  ["RESPEITO", "PESADO", -0.20, 0.6],
+  ["RESPEITO", "GASTOS", -0.25, 0.6],
+  ["RECEIO", "GASTOS", -0.20, 0.6],
+  ["RESPEITO", "CHUVA", -0.10, 0.6],
+  ["AUSENCIA", "INTERNET", -0.45, 0.6],
+  ["AUSENCIA", "PESADO", -0.45, 0.6],
+  ["AUSENCIA", "GASTOS", -0.45, 0.6],
+  ["AUSENCIA", "CHUVA", -0.45, 0.6],
+  ["AUSENCIA", "PERGUNTAR", -0.60, 0.6],
+  ["CONVERSA", "GASTOS", -0.20, 0.6],
+  ["TELA", "PAUSA", -0.45, 0.6],
+  ["TELA", "DORMIR", -0.45, 0.6],
+  ["TELA", "PAPO", -0.45, 0.6],
+  ["TELA", "AVISAR", -0.30, 0.6],
+  ["TELA", "AGENDA", -0.60, 0.6],
+  ["TELA", "ESPACO", -0.45, 0.6],
+  ["TELA", "INTERNET", -0.45, 0.6],
+  ["TELA", "PESADO", -0.45, 0.6],
+  ["TELA", "GASTOS", -0.45, 0.6],
+  ["TELA", "CHUVA", -0.45, 0.6],
+  ["TELA", "PERGUNTAR", -0.60, 0.6],
 ];
 
 // Aprendizado: o que estava acontecendo quando ela tomou a iniciativa passa a

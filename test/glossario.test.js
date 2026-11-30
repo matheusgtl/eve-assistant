@@ -51,6 +51,8 @@ const { MAX_POR_DIA } = require("../iniciativa.js");
     `pausa ${min(INTERVALO.PAUSA)}`, `dormir ${min(INTERVALO.DORMIR)}`, `cumprimentar ${min(INTERVALO.SAUDAR)}`,
     `avisar do Mac ${min(INTERVALO.AVISAR)}`, `puxar conversa ${min(INTERVALO.PAPO)}`, `conversar:** ${min(DEPOIS_DE_CONVERSAR)}`,
     `avisar da agenda ${min(INTERVALO.AGENDA)}`, `avisar do disco ${min(INTERVALO.ESPACO)}`,
+    `internet ${min(INTERVALO.INTERNET)}`, `Mac pesado ${min(INTERVALO.PESADO)}`, `gastos ${min(INTERVALO.GASTOS)}`,
+    `chuva ${min(INTERVALO.CHUVA)}`, `perguntar ${min(INTERVALO.PERGUNTAR)}`,
     `${Math.round(LIMIAR_MIN * 100)}%`, `${Math.round(LIMIAR_AJUSTE * 100)}%`, `Até ${MAX}`,
   ]) assert.ok(travas.includes(esperado), `TRAVAS.md devia dizer "${esperado}"`);
   // As condições de verdade escritas em texto batem com as do código.
@@ -61,6 +63,10 @@ const { MAX_POR_DIA } = require("../iniciativa.js");
   const ev = (faltaMin) => ({ compromisso: { faltaMin } });
   assert.ok(travas.includes("entre 2 e 20 min") && FATO.AGENDA(ev(2)) && FATO.AGENDA(ev(20)) && !FATO.AGENDA(ev(1.9)) && !FATO.AGENDA(ev(20.1)));
   assert.ok(travas.includes("10 GB livres ou menos") && FATO.ESPACO({ discoLivreGB: 10 }) && !FATO.ESPACO({ discoLivreGB: 10.5 }));
+  assert.ok(travas.includes("fora do ar há 2 min") && FATO.INTERNET({ offlineMin: 2 }) && !FATO.INTERNET({ offlineMin: 1.9 }));
+  assert.ok(travas.includes("acima de 85% há 5 min") && FATO.PESADO({ cpuAltaMin: 5, cpuTop: { nome: "x" } }) && !FATO.PESADO({ cpuAltaMin: 5 }));
+  assert.ok(travas.includes("80% dele gastos") && FATO.GASTOS({ orcamento: { fracao: 0.8 } }) && !FATO.GASTOS({ orcamento: { fracao: 0.79 } }));
+  assert.ok(travas.includes("próximas 3 h") && FATO.CHUVA({ chuva: { emMin: 180, cidade: "x" } }) && !FATO.CHUVA({ chuva: { emMin: 181, cidade: "x" } }));
   // O que pede o sim no código é o que a nota diz que pede.
   const { runTool } = require("../tools.js");
   for (const [nome, args] of [["run_command", { command: "rm -rf /tmp/nao-existe-glossario" }], ["send_message", { canal: "email", para: "x", texto: "y" }]]) {

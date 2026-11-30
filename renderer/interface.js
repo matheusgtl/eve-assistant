@@ -1846,9 +1846,12 @@ const NOMES_REDE = {
   ALERTA: "alerta", FOCO: "foco", CUIDADO: "cuidado", CURIOSA: "curiosidade", SAUDOSA: "saudade",
   CALMA: "calma", RECEIO: "receio", RESPEITO: "respeito", PRESSA: "pressa",
   PAUSA: "pausa", DORMIR: "dormir", SAUDAR: "cumprimentar", AVISAR: "avisar", PAPO: "papo",
-  AGENDA: "agenda", ESPACO: "disco",
+  AGENDA: "agenda", ESPACO: "disco", INTERNET: "internet", PESADO: "mac pesado", GASTOS: "gastos",
+  CHUVA: "chuva", PERGUNTAR: "perguntar",
 };
-const DECISOES_REDE = ["PAUSA", "DORMIR", "SAUDAR", "AVISAR", "PAPO", "AGENDA", "ESPACO"];
+const DECISOES_REDE = [
+  "PAUSA", "DORMIR", "SAUDAR", "AVISAR", "PAPO", "AGENDA", "ESPACO", "INTERNET", "PESADO", "GASTOS", "CHUVA", "PERGUNTAR",
+];
 const MOTIVOS_REDE = {
   desligada: "mensagens desligadas", ocupada: "ela estava ocupada", chamada: "você estava numa chamada",
   longe: "você estava longe", conversando: "vocês tinham acabado de conversar", intervalo: "falou há pouco",

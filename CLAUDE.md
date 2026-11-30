@@ -18,7 +18,8 @@ Não abra o app (`npm start`) sem pedido. O teste de sistema mede esta máquina.
 - `tools.js`: ferramentas e travas; `escolhas.js`: botões de resposta e o sim que só ele dá; `memoria.js`, `conversas.js`, `skills.js`: cofre do Obsidian
 - `registro.js`: formato do `~/Library/Logs/E.V.E/eve.log` (leia para diagnosticar)
 - `build/make-icon.swift`: ícone, logo e ícone da barra de menus a partir de `assets/logo-original.png`
-- `rede.js`: rede neural pulsada (do Pestinha); `sentidos.js`: o Mac como canais; `iniciativa.js`: travas e mensagens por conta própria. Mudou peso? `npm test mente`
+- `rede.js`: rede neural pulsada (do Pestinha); `sentidos.js`: o Mac como canais; `iniciativa.js`: travas e mensagens por conta própria. Mudou peso? `npm test mente`. Sentido ou iniciativa nova: no FIM das listas de rede.js (o sorteio antigo não muda), com fato em `FATO`, frase, intervalo, rótulo em `renderer/interface.js` e número em `TRAVAS.md`
+- `perguntas.js`: o que ela quer saber dele (iniciativa PERGUNTAR) e a leitura das respostas de ajuste (cidade, orçamento, expediente); `clima.js`: chuva pelo Open-Meteo (sem chave)
 - Modo tarefa: `TAREFA_LONGA` (seletor.js) e skill pelo "/" dão `passos: PASSOS_TAREFA` (120) ao `brain.ask`; os freios são `prazoDoPedido`, `encolherNoTurno` e `depoisDoFreio` no brains (`test/tarefa.test.js`); os botões do fim seguem as `[opções]` dela (`opcoesDela` em escolhas.js)
 - `achaNota.js`: rede (BM25 + softmax sobre as notas) que lê o cofre e acha a nota de cada pergunta para `memoria.relevantes`; treinada pelo main na abertura e quando o cofre muda. Mudou peso? `node scripts/medir-busca.js` (perguntas reais fora do repositório)
 - `seletor.js`: rede que escolhe as famílias de ferramenta de cada pedido para a nvidia (núcleo sempre; na dúvida todas; `mais_ferramentas` abre todas no mesmo pedido, em `escolhaDoPedido` no brains). Aprende com o que cada pedido usou (`seletor.json`); na primeira abertura, com o eve.log. Família nova ou ferramenta nova: ponha numa família (`test/seletor.test.js` confere)
@@ -37,7 +38,7 @@ Não abra o app (`npm start`) sem pedido. O teste de sistema mede esta máquina.
 - **Conta é do código** (`calculo.js`, `gastos.js`), nunca do modelo. Dinheiro não perde dado nem muda data em silêncio.
 - **Memória não apaga:** gravar no cofre passa por `memoria.js`.
 - Ela nunca diz que fez o que não fez: ferramenta que falha devolve erro claro.
-- **Pensamento local só lê** (e mexe só nos ajustes dela: voz e abrir com o Mac, com limiar de 85%). Intenção local que age no mundo (criar, mandar, apagar) é proibida: isso é dos agentes. `test/pensamento.test.js` tem a lista que nunca pode ser local.
+- **Pensamento local só lê**, com duas exceções: os ajustes dela (voz e abrir com o Mac, limiar de 85%) e, desde 30/11/2026 a pedido dele, o lembrete DELA (`lembrar`): só quando `pedidoDeLembrete` (lembretes.js) entende o pedido e a hora, a resposta vem do que lembretes.js gravou e "não era isso" apaga. Mandar, apagar, Calendário, app Lembretes e lembrete que repete continuam dos agentes. `test/pensamento.test.js` tem a lista que nunca pode ser local.
 - **Conversas simultâneas:** estado de turno mora na sessão (`sessaoDoTurno()`), nunca em global do main. O sim de uma conversa não aprova o pedido de outra (`test/escolhas.test.js`).
 - Canal novo: `main.js`, `preload.js` e `renderer` juntos (`test/ponte.test.js` confere).
 - Permissão do macOS depende de `Info.plist` e assinatura: leia essa seção do README antes de mexer.

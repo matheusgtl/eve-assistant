@@ -43,7 +43,10 @@ function interpretarQuando(texto, agora = new Date()) {
   }
 
   // --- "em 10 minutos", "daqui a 2 horas", "em 30 segundos" ---
-  const relativo = t.match(/(?:em|daqui\s*a|depois\s*de)\s+(?:uma?\s+|um\s+)?(\d+)?\s*(segundo|minuto|min\b|hora|dia|semana)/);
+  // 30/11/2026: "me avisa daqui 5 minutos" (sem o "a") e "meia hora".
+  const relativo = t
+    .replace(/meia\s+hora/, "30 minutos")
+    .match(/(?:em|daqui(?:\s*a)?|depois\s*de|dentro\s*de)\s+(?:uma?\s+|um\s+)?(\d+)?\s*(segundo|minuto|min\b|hora|dia|semana)/);
   if (relativo) {
     const n = Number(relativo[1] || 1);
     const unidade = relativo[2];
@@ -106,6 +109,133 @@ function interpretarQuando(texto, agora = new Date()) {
   if (alvo <= agora) return null;
 
   return alvo;
+}
+
+// ------------------------------------------------------------ pedido de lembrete
+// 30/11/2026: "me avisa daqui 5 minutos para eu tomar meu remédio" foi para os
+// agentes, que só chamaram create_reminder. Ele pediu que isso fosse dela. O
+// que torna seguro é o código: só vira lembrete local o que tem gatilho no
+// começo ("me lembra", "me avisa", "cria um lembrete"), uma hora que o código
+// entende e nada que seja de outro lugar (Calendário, app Lembretes, mensagem,
+// cancelar, repetir). Qualquer dúvida devolve null, e os agentes resolvem.
+
+// Tira acento caractere por caractere, sem mudar o tamanho: os índices do
+// texto sem acento valem no original, e o lembrete guarda as palavras dele.
+const semAcentoMesmoTamanho = (t) => Array.from(String(t), (c) => c.normalize("NFD")[0] || c).join("").toLowerCase();
+
+const GATILHO = /^\s*(?:(?:oi|ei|ola)\s*,?\s*)?(?:sexta(?:[- ]feira)?\s*,?\s*)?(?:por favor\s*,?\s*)?(?:(?:me\s+)?(?:lembr[ae]r?|avis[ae]r?)(?:[- ]?me)?|(?:cri[ae]r?|coloc[ae]r?|poe|por|bot[ae]r?|faz(?:er)?|marc[ae]r?|programa)\s+(?:um\s+|uma\s+)?(?:lembrete|alarme|aviso)|lembrete)\b\s*,?/;
+const DE_OUTRO_LUGAR = /\b(calendario|agenda|evento|iphone|app|aplicativo|lembretes do|todo dia|todos os|toda (semana|segunda|terca|quarta|quinta|sexta|manha|tarde|noite)|sempre|cada)\b/;
+// Mexer num lembrete que existe é dos agentes. "Me lembra de cancelar o
+// Netflix" é um lembrete novo, não uma edição.
+const MEXE_NO_LEMBRETE = /\b(cancel|apag|remov|desmarc|adi[ae]|mud[ae]|troc|edit)\w*\s+(?:(?:o|a|os|as|esse|este|aquele|meu|minha|aquela|essa)\s+)?(?:lembretes?|alarmes?|avisos?)\b/;
+// "… amanhã e abre o Spotify": a segunda metade é outro pedido.
+const OUTRO_PEDIDO = /\b(e|depois)\s+(abre|abra|manda|mande|envia|pesquisa|procura|cria|apaga|liga|desliga|toca|escreve|faz|anota|registra)\b/;
+
+const DIA_RE = /\b(?:(?:para |pra )?(depois de amanha|amanha|hoje)|(?:(?:na|no|nesta|neste|esta|este|proxima|proximo)\s+)?(segunda|terca|quarta|quinta|sexta|sabado|domingo)(?:[- ]feira)?|dia\s+(\d{1,2})(?:\s+de\s+([a-z]{3,}))?)\b/;
+// A hora precisa de marca: "15h30", "9h", "15:30", "9 horas", "às 9", meio-dia.
+// Número solto ("2 pães") nunca é hora.
+const HORAS_RE = [
+  /\b(?:(?:as|a|ao|pelas)\s+)?(\d{1,2})(?:h(\d{2})?|:(\d{2}))(?:\s*(?:hs|hrs?|horas?)\b)?/,
+  /\b(?:(?:as|pelas)\s+)?(\d{1,2})\s+horas?\b/,
+  /\b(?:as|pelas)\s+(\d{1,2})\b(?!\s*(?:reais|real|pila|conto|de\s+(?:janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)))/,
+  /\b(?:(?:ao|as|a)\s+)?(meio[- ]dia|meia[- ]noite)\b/,
+];
+const PERIODO_RE = /^\s*(?:da|de|a)\s+(manha|tarde|noite|madrugada)\b/;
+const REL_RE = /\b(?:em|daqui(?:\s+a)?|depois\s+de|dentro\s+de)\s+(?:(\d+)\s*|uma?\s+|meia\s+)(segundos?|minutos?|mins?|horas?|dias?|semanas?)\b/;
+const SEMANA = { domingo: 0, segunda: 1, terca: 2, quarta: 3, quinta: 4, sexta: 5, sabado: 6 };
+
+function acharHora(n) {
+  for (const re of HORAS_RE) {
+    const m = n.match(re);
+    if (!m) continue;
+    let h, min;
+    if (/meio|meia/.test(m[1])) [h, min] = [/meio/.test(m[1]) ? 12 : 0, 0];
+    else [h, min] = [Number(m[1]), Number(m[2] ?? m[3] ?? 0)];
+    let fim = m.index + m[0].length;
+    const p = n.slice(fim).match(PERIODO_RE);
+    if (p) {
+      fim += p[0].length;
+      if (h < 12 && /tarde|noite/.test(p[1])) h += 12;
+    }
+    if (h === 24) h = 0;
+    if (!(h >= 0 && h < 24 && min >= 0 && min < 60)) return { invalida: true };
+    return { h, min, inicio: m.index, fim };
+  }
+  return null;
+}
+
+/// "me lembra de comprar pão amanhã às 9" → {texto: "Comprar pão", quando: Date}
+/// ou null (o pedido não é claro o bastante para ela fazer sozinha).
+function pedidoDeLembrete(frase, agora = new Date()) {
+  const original = String(frase || "").trim();
+  if (!original || original.length > 160) return null;
+  const n = semAcentoMesmoTamanho(original);
+  const g = n.match(GATILHO);
+  if (!g) return null;
+  if (DE_OUTRO_LUGAR.test(n) || MEXE_NO_LEMBRETE.test(n) || OUTRO_PEDIDO.test(n)) return null;
+  // A hora e o dia só se procuram DEPOIS do gatilho: "Sexta, me lembra…" é o
+  // nome dela, não o dia.
+  const corpo = " ".repeat(g[0].length) + n.slice(g[0].length);
+  const cortes = [[0, g[0].length]];
+  let quando = null;
+  const rel = corpo.match(REL_RE);
+  if (rel) {
+    const qtd = rel[1] ? Number(rel[1]) : /meia/.test(rel[0]) ? 30 : 1;
+    const unidade = /meia/.test(rel[0]) ? "minutos" : rel[2];
+    quando = interpretarQuando(`em ${qtd} ${unidade}`, agora);
+    cortes.push([rel.index, rel.index + rel[0].length]);
+  } else {
+    const dia = corpo.match(DIA_RE);
+    const hora = acharHora(corpo);
+    if (hora?.invalida || (!dia && !hora)) return null;
+    const alvo = new Date(agora);
+    alvo.setSeconds(0, 0);
+    let diaDito = false;
+    if (dia) {
+      cortes.push([dia.index, dia.index + dia[0].length]);
+      diaDito = true;
+      if (dia[1] === "depois de amanha") alvo.setDate(alvo.getDate() + 2);
+      else if (dia[1] === "amanha") alvo.setDate(alvo.getDate() + 1);
+      else if (dia[2]) {
+        let delta = (SEMANA[dia[2]] - alvo.getDay() + 7) % 7;
+        if (delta === 0) delta = 7;
+        alvo.setDate(alvo.getDate() + delta);
+      } else if (dia[3]) {
+        const mes = dia[4] ? MESES[dia[4].slice(0, 3)] : undefined;
+        if (mes === undefined) return null; // "dia 25" sem mês: o código não adivinha
+        alvo.setMonth(mes, Number(dia[3]));
+        if (alvo < agora) alvo.setFullYear(alvo.getFullYear() + 1);
+      }
+    }
+    if (hora) {
+      cortes.push([hora.inicio, hora.fim]);
+      alvo.setHours(hora.h, hora.min, 0, 0);
+    } else alvo.setHours(9, 0, 0, 0); // dia sem hora: de manhã
+    if (alvo <= agora && !diaDito) alvo.setDate(alvo.getDate() + 1); // "às 7" depois das 7: amanhã
+    if (alvo <= agora) return null;
+    quando = alvo;
+  }
+  if (!quando) return null;
+  // O que sobra, sem o gatilho e sem a hora, é o lembrete.
+  let resto = original;
+  for (const [a, b] of cortes.sort((x, y) => y[0] - x[0])) resto = resto.slice(0, a) + " " + resto.slice(b);
+  const conectivo = "(?:de|da|do|pra|para|que|eu|ok|ai|as|às|a|o|na|no)";
+  resto = resto.replace(/\s+/g, " ").trim()
+    .replace(/^[,.;:!?-]+\s*/, "")
+    .replace(new RegExp(`^(?:${conectivo}\\s+)+`, "i"), "")
+    .replace(/\s*(?:,?\s*(?:por favor|sexta(?:[- ]feira)?|ta|tá|ok|beleza))+[.!?]*$/i, "")
+    .replace(/[\s,.;:!?-]+$/, "")
+    .replace(new RegExp(`(?:\\s+${conectivo})+$`, "i"), "")
+    .replace(new RegExp(`^${conectivo}$`, "i"), "")
+    .trim();
+  const texto = resto ? resto[0].toUpperCase() + resto.slice(1) : "Lembrete";
+  return { texto, quando };
+}
+
+/// O lembrete na voz dela: "tomar meu remédio" → "tomar seu remédio".
+function naSegundaPessoa(texto) {
+  const troca = { meu: "seu", minha: "sua", meus: "seus", minhas: "suas", eu: "você", mim: "você", comigo: "com você" };
+  return String(texto).replace(/\b(meu|minha|meus|minhas|eu|mim|comigo)\b/gi, (w) => troca[w.toLowerCase()]);
 }
 
 function formatar(quando) {
@@ -253,4 +383,4 @@ class Lembretes {
   }
 }
 
-module.exports = { Lembretes, interpretarQuando, formatar };
+module.exports = { Lembretes, interpretarQuando, formatar, pedidoDeLembrete, naSegundaPessoa };

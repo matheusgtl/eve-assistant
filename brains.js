@@ -141,7 +141,7 @@ function montarSystemPrompt({
     // guardou". Nada disso ela sabia. Conversa fluida não é conversa inventada:
     // o que ela sabe dele está na memória e no histórico, e o resto se pergunta.
     "- Conversar não é inventar. Nunca finja lembrar do que ele não disse e não está na sua " +
-      "memória — \"aquele lugar que você gosta\", hora ou nome que você não tem. PERGUNTE.",
+      "memória (\"aquele lugar que você gosta\", hora, nome). PERGUNTE sem medo.",
     proativa
       ? "- Tenha iniciativa: quando notar algo útil, sugira — em uma frase, no fim, nunca em sermão."
       : "- Não ofereça sugestões não pedidas. Responda o que foi perguntado e pare."

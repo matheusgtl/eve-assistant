@@ -521,6 +521,35 @@ Pergunta dele: "existe alguma forma da rede neural aumentar?". Ela já crescia c
 
 A agenda é a única iniciativa que **não espera o intervalo geral** (10 min): "falou há pouco" não adia reunião. As travas de respeito valem igual: nada em chamada, com ele longe ou logo depois de conversarem. Tudo entrou no **fim** das listas de `rede.js`, para o sorteio das ligações antigas não mudar, e o `rede.json` salvo carrega sem perder o aprendido (canal novo começa sem habituação). `test/mente.test.js` tem os cenários novos (agenda vence até com saudade; longe ou conversando, quieta) e `TRAVAS.md` ganhou os números.
 
+### Nove sentidos e cinco iniciativas a mais, e perguntas sem medo (30/11/2026, 2ª leva)
+
+Pedido dele, na sequência: "pode fazer todos. quero que ela não tenha medo de me fazer perguntas". A rede foi de 378 para **482 neurônios** e de ~11.200 para **~20.100 sinapses**: 27 sentidos e 12 iniciativas.
+
+| Sentido | Acende quando | De onde vem |
+| --- | --- | --- |
+| `TELA` | tela bloqueada ou Mac dormindo; é ausência na hora, e desbloquear depois de 5 min é "voltar" | `powerMonitor` (lock-screen, suspend) |
+| `OFFLINE` | a internet caiu há 1 min ou mais (piscada não conta) | `net.isOnline()` a cada 30 s |
+| `CPU_ALTA` | CPU acima de 85% há 3 min | contadores próprios a cada 30 s (o painel tem os seus) e `ps` para saber quem pesa |
+| `LEMBRETE` | um lembrete dela toca em até 10 min: ela fica atenta e não puxa assunto | `lembretes.js` |
+| `ORCAMENTO` | os gastos do mês passaram de 70% do limite que **ele** deu | `gastos.js` (`gastoDoMes`) a cada 30 min |
+| `CHUVA_VEM` | chance de 50% ou mais de chuva nas próximas horas | Open-Meteo (sem chave) para a cidade que **ele** disse, a cada 30 min |
+| `FIM_DE_SEMANA` | sábado e domingo: mais calma e mais curiosa | relógio |
+| `EXPEDIENTE` | dentro do horário de trabalho que **ele** disse: mais foco, menos papo e perguntas | relógio |
+| `DUVIDA` | ela tem algo que quer saber dele | `perguntas.js` |
+
+Iniciativas novas, cada uma com fato em código (`FATO`) e intervalo próprio: **internet** (fora há 2 min; 1 h), **Mac pesado** (CPU acima de 85% há 5 min, com o nome de quem pesa; 2 h), **gastos** (80% do limite; 3 dias), **chuva** (nas próximas 3 h, na cidade dele; 6 h) e **perguntar** (3 h).
+
+**Perguntas sem medo.** Primeiro o que liga um sentido dela (cidade → chuva, quanto quer gastar por mês → orçamento, horário de trabalho → expediente); depois o que é para conhecê-lo (o que gosta de fazer, música, rotina, objetivo do mês). A resposta de ajuste é lida em **código** (`lerResposta`): a cidade é confirmada no Open-Meteo antes de ir para a configuração, e ela responde "Anotado: …" sem chamar agente. O que o código não entende, e as perguntas de conhecer, vão para os agentes com a pergunta junto e a nota de anotar na memória. Cada pergunta é feita uma vez (sem resposta, volta em 3 dias); "agora não" ou "prefiro não dizer" não insistem. O **receio** não segura a vontade de perguntar; foco, pressa, expediente, conversa e respeito seguram. No prompt, a regra que já existia ("PERGUNTE") ganhou "sem medo", e outro trecho dela ficou mais curto, porque a voz de conversa no Groq precisa de 4.000 caracteres de histórico (`test/provedores.test.js`).
+
+### O lembrete é dela (30/11/2026)
+
+20:00, "me avisa daqui 5 minutos para eu tomar meu remédio": a rede de linguagem disse "outro" (96%), e o agente só chamou `create_reminder`. Ele pediu que isso fosse dela. Agora a intenção `lembrar` responde sem agente, **e a trava é o código**, não a rede:
+
+- `pedidoDeLembrete` (lembretes.js) só aceita o pedido com gatilho no começo ("me lembra", "me avisa", "cria um lembrete"; "Sexta," antes é o nome dela, não o dia) e uma hora que ele entende: relativa ("daqui 5 minutos", com ou sem o "a", "meia hora") ou com marca ("15h30", "às 9", "19:45", "8 da noite", "amanhã", "segunda", "dia 5 de dezembro"). Número solto ("2 pães") nunca é hora; "dia 25" sem mês não é adivinhado.
+- Vai para os agentes: lembrete que repete ("todo dia"), Calendário, app Lembretes, mexer num lembrete que existe ("cancela o lembrete"), "quando acabar o download" (sem hora) e pedido com outro pedido junto ("… e manda oi pro João"). "Me lembra de cancelar o Netflix" é lembrete novo, e é dela.
+- A resposta vem do que `lembretes.criar` gravou ("Combinado. Hoje às 20:05 eu te aviso: tomar seu remédio."). Erro ou sem lembretes: os agentes. "Não era isso" em até 2 min **apaga o lembrete** e manda o pedido para os agentes.
+- Ela aprende com os agentes: frase que acabou em `create_reminder` vira exemplo de `lembrar`.
+
 ### Tudo anotado no cérebro
 
 A rede escreve no cofre, em `<memória>/rede/`, ligada pela nota `CEREBRO.md` (`[[REDE]]`): `REDE.md` (gerado: o que ela sente, aprendeu, quantos neurônios), `dias/AAAA-MM-DD.md` (diário: cada iniciativa e o que ela sentia, cada resposta sua e quanto ela aprendeu, cada pergunta que ela respondeu sozinha, cada correção, cada neurônio que nasceu), `assembleias/<sentido>-<iniciativa>.md` (uma nota por grupo que nasceu, escrita uma vez e nunca sobrescrita) e `linguagem.md` (o que ela já resolve sozinha). Só acrescenta, nunca apaga. A pasta fica **fora do índice da memória** (`FORA_DA_MEMORIA`): o diário cresce todo dia e não pode viajar em toda pergunta.
@@ -529,7 +558,7 @@ A rede escreve no cofre, em `<memória>/rede/`, ligada pela nota `CEREBRO.md` (`
 
 Desde 26/11 toda fala passa primeiro pela **rede de linguagem dela** (`pensamento.js`): palavras e pares de palavras → uma camada oculta → uma **intenção**. Se é uma intenção que ela resolve em código e a confiança passa do limiar, ela responde sozinha, sem internet nem token. Senão, os agentes de sempre. Na conversa aparece `⚙ rede neural · pensou sozinha (hora)` abaixo da resposta.
 
-**O que ela resolve sozinha:** cumprimentar, agradecer, despedir, como ela está (pela rede pulsada), o que a rede sente e aprendeu, hora, data, bateria, CPU/memória/disco, lembretes pendentes, agenda (se o Calendário tiver permissão), **o que ela sabe fazer**, **as conversas recentes** e **em quais ela ainda está trabalhando** (as três desde 26/11, lidas da barra lateral de verdade) e os **ajustes dela**: ligar/desligar a voz e "Abrir junto com o Mac". Esse último existe porque em 26/11, 00:29, o pedido "ligue a função para você abrir assim que o Mac é iniciado" foi para o agente, que tentou `sudo launchctl load` num LaunchAgent inventado (a trava pediu o sim; nada foi criado). Ajuste é mais exigente que leitura: confiança mínima de 85% que nunca desce, e **todas** as palavras que importam precisam ser conhecidas — "abre o Finder junto com o Mac" vai para os agentes. **Tudo que age no mundo é dos agentes**: criar lembrete, mandar mensagem, abrir, apagar, pesquisar, calcular, gastos.
+**O que ela resolve sozinha:** cumprimentar, agradecer, despedir, como ela está (pela rede pulsada), o que a rede sente e aprendeu, hora, data, bateria, CPU/memória/disco, lembretes pendentes, agenda (se o Calendário tiver permissão), **o que ela sabe fazer**, **as conversas recentes** e **em quais ela ainda está trabalhando** (as três desde 26/11, lidas da barra lateral de verdade) e os **ajustes dela**: ligar/desligar a voz e "Abrir junto com o Mac". Esse último existe porque em 26/11, 00:29, o pedido "ligue a função para você abrir assim que o Mac é iniciado" foi para o agente, que tentou `sudo launchctl load` num LaunchAgent inventado (a trava pediu o sim; nada foi criado). Ajuste é mais exigente que leitura: confiança mínima de 85% que nunca desce, e **todas** as palavras que importam precisam ser conhecidas — "abre o Finder junto com o Mac" vai para os agentes. **Tudo que age no mundo é dos agentes**: mandar mensagem, abrir, apagar, pesquisar, calcular, gastos. A exceção, desde 30/11/2026, é o **lembrete dela** (ver "O lembrete é dela").
 
 **Por que isso não é o roteamento reprovado em 02/11.** Lá, a voz de conversa decidia se havia ação e às vezes dizia que tinha feito o que não fez. Aqui a resposta local **não é texto de modelo**: cada intenção é uma função que lê o dado de verdade (relógio, `pmset`, `lembretes.listar()`, o helper do Calendário) e o põe em frase. Sem dado (sem permissão, erro), a função devolve `null` e a pergunta vai para os agentes. Não existe intenção local que crie, mande ou apague. `test/pensamento.test.js` tem uma lista de pedidos de ação ("me lembra de…", "manda oi pro…", "abre o…", "apaga…") que **nunca** podem ser respondidos localmente.
 

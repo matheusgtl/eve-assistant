@@ -65,6 +65,13 @@ const CENARIOS = [
   ["compromisso em 5 min, programando", { COMPROMISSO: 1, TRABALHO: 1, ATIVIDADE: 0.8 }, "AGENDA"],
   ["compromisso chegando, com saudade", { COMPROMISSO: 1, SAUDADE: 1, WEB: 1, ATIVIDADE: 0.5 }, "AGENDA"],
   ["disco quase cheio", { DISCO: 1, WEB: 1, ATIVIDADE: 0.6 }, "ESPACO"],
+  // 30/11/2026 (2ª leva)
+  ["internet caiu", { OFFLINE: 1, WEB: 1, ATIVIDADE: 0.6 }, "INTERNET"],
+  ["CPU no talo", { CPU_ALTA: 1, WEB: 1, ATIVIDADE: 0.6 }, "PESADO"],
+  ["gastos chegando no limite", { ORCAMENTO: 1, WEB: 1, ATIVIDADE: 0.6 }, "GASTOS"],
+  ["chuva chegando", { CHUVA_VEM: 1, WEB: 1, ATIVIDADE: 0.6 }, "CHUVA"],
+  ["curiosa, vendo um vídeo", { DUVIDA: 1, LAZER: 1, ATIVIDADE: 0.6 }, "PERGUNTAR"],
+  ["curiosa, no fim de semana", { DUVIDA: 1, WEB: 1, ATIVIDADE: 0.6, FIM_DE_SEMANA: 1 }, "PERGUNTAR"],
 ];
 for (const [nome, estimulo, esperado] of CENARIOS) {
   teste(`cenário "${nome}" decide ${esperado}`, () => {
@@ -85,6 +92,12 @@ const QUIETOS = [
   ["compromisso, mas longe", { COMPROMISSO: 1, AUSENCIA: 1 }],
   ["disco cheio, mas longe", { DISCO: 1, AUSENCIA: 1 }],
   ["disco cheio, mas conversando com ela", { DISCO: 1, CONVERSA: 1, ATIVIDADE: 0.8 }],
+  ["curiosa, mas programando", { DUVIDA: 1, TRABALHO: 1, ATIVIDADE: 0.8 }],
+  ["curiosa, mas no expediente", { DUVIDA: 1, WEB: 1, ATIVIDADE: 0.6, EXPEDIENTE: 1 }],
+  ["curiosa, mas um lembrete vai tocar", { DUVIDA: 1, LEMBRETE: 1, WEB: 1, ATIVIDADE: 0.6 }],
+  ["tela bloqueada com tudo acontecendo", { TELA: 1, AUSENCIA: 1, DUVIDA: 1, OFFLINE: 1, CHUVA_VEM: 1, CPU_ALTA: 1, COMPROMISSO: 1, ORCAMENTO: 1 }],
+  ["só um lembrete chegando", { LEMBRETE: 1, WEB: 1, ATIVIDADE: 0.6 }],
+  ["fim de semana jogando", { LAZER: 1, ATIVIDADE: 0.6, FIM_DE_SEMANA: 1 }],
 ];
 for (const [nome, estimulo] of QUIETOS) {
   teste(`cenário "${nome}" não decide nada`, () => {
@@ -283,6 +296,40 @@ teste("disco acende com menos de 15 GB livres e fica cheio com 5", () => {
   assert.strictEqual(s.fatos.discoLivreGB, null);
 });
 
+teste("2ª leva: tela, internet, CPU, lembrete, orçamento, chuva, semana e dúvida", () => {
+  const s = new Sentidos();
+  const t = hora(15); // quinta-feira, 26/11/2026
+  let c = s.ler({ idleS: 1, tela: { bloqueada: true, desde: t - 60_000 } }, t);
+  assert.strictEqual(c.TELA, 1);
+  assert.strictEqual(c.AUSENCIA, 1, "tela bloqueada é ausência na hora");
+  // bloqueada há 6 min e desbloqueou: volta
+  s.ler({ idleS: 400, tela: { bloqueada: true, desde: t - 6 * 60_000 } }, t);
+  c = s.ler({ idleS: 1 }, t + 1000);
+  assert.ok(c.VOLTA > 0, "desbloquear depois de 5 min é voltar");
+  c = s.ler({ idleS: 1, offlineDesde: t - 30_000 }, t);
+  assert.strictEqual(c.OFFLINE, 0, "piscada não conta");
+  c = s.ler({ idleS: 1, offlineDesde: t - 90_000 }, t);
+  assert.strictEqual(c.OFFLINE, 1);
+  c = s.ler({ idleS: 1, cpu: { altaDesde: t - 60_000, porcento: 95 } }, t);
+  assert.strictEqual(c.CPU_ALTA, 0, "um minuto de CPU alta é normal");
+  c = s.ler({ idleS: 1, cpu: { altaDesde: t - 6 * 60_000, porcento: 95, top: { nome: "node", porcento: 300 } } }, t);
+  assert.ok(c.CPU_ALTA > 0.9);
+  assert.strictEqual(s.fatos.cpuTop.nome, "node");
+  assert.strictEqual(s.ler({ idleS: 1, lembrete: { inicio: t + 30 * 60_000 } }, t).LEMBRETE, 0);
+  assert.ok(s.ler({ idleS: 1, lembrete: { inicio: t + 2 * 60_000 } }, t).LEMBRETE >= 0.9);
+  assert.strictEqual(s.ler({ idleS: 1, orcamento: { gasto: 1000, limite: 2000 } }, t).ORCAMENTO, 0);
+  c = s.ler({ idleS: 1, orcamento: { gasto: 1700, limite: 2000 } }, t);
+  assert.ok(Math.abs(c.ORCAMENTO - 0.5) < 1e-9);
+  assert.strictEqual(s.fatos.orcamento.fracao, 0.85);
+  assert.ok(s.ler({ idleS: 1, chuva: { emMin: 60, chance: 90, cidade: "X" } }, t).CHUVA_VEM >= 0.99);
+  assert.strictEqual(s.ler({ idleS: 1 }, t).FIM_DE_SEMANA, 0);
+  assert.strictEqual(s.ler({ idleS: 1 }, new Date(2026, 10, 28, 15).getTime()).FIM_DE_SEMANA, 1, "28/11/2026 é sábado");
+  assert.strictEqual(s.ler({ idleS: 1, expediente: { de: 8, ate: 17 } }, t).EXPEDIENTE, 1);
+  assert.strictEqual(s.ler({ idleS: 1, expediente: { de: 8, ate: 17 } }, hora(18)).EXPEDIENTE, 0);
+  assert.strictEqual(s.ler({ idleS: 1, expediente: { de: 8, ate: 17 } }, new Date(2026, 10, 28, 10).getTime()).EXPEDIENTE, 0, "sábado não tem expediente");
+  assert.strictEqual(s.ler({ idleS: 1, pergunta: { id: "hobby", texto: "?" } }, t).DUVIDA, 1);
+});
+
 // ------------------------------------------------------------------ iniciativa
 console.log("iniciativa");
 
@@ -290,7 +337,7 @@ const fatosPausa = (extra = {}) => ({
   agora: hora(15), idleS: 2, app: "Code", categoria: "TRABALHO", sessaoMin: 130, semConversaH: 3,
   bateria: 80, naBateria: false, voltou: null, primeiroDoDia: false, ...extra,
 });
-const vontade = (motor, hz = 20) => ({ PAUSA: 0, DORMIR: 0, SAUDAR: 0, AVISAR: 0, PAPO: 0, AGENDA: 0, ESPACO: 0, [motor]: hz });
+const vontade = (motor, hz = 20) => ({ ...Object.fromEntries([...DECISOES].map((d) => [d, 0])), [motor]: hz });
 const compromisso = (faltaMin, id = "ev1") => ({ id, titulo: "Reunião com a Ana", inicio: hora(15) + faltaMin * 60_000, local: null, faltaMin });
 
 function decidir(ini, f, opcoes = {}, motor = "PAUSA", segundos = 10) {
@@ -344,6 +391,18 @@ teste("trava: fatos de cada iniciativa", () => {
     ["ESPACO", fatosPausa({ discoLivreGB: 11 }), false],
     ["ESPACO", fatosPausa({ discoLivreGB: 10 }), true],
     ["ESPACO", fatosPausa({ discoLivreGB: null }), false],
+    ["INTERNET", fatosPausa({ offlineMin: 1.5 }), false],
+    ["INTERNET", fatosPausa({ offlineMin: 2 }), true],
+    ["PESADO", fatosPausa({ cpuAltaMin: 6 }), false],
+    ["PESADO", fatosPausa({ cpuAltaMin: 4, cpuTop: { nome: "node" } }), false],
+    ["PESADO", fatosPausa({ cpuAltaMin: 5, cpuTop: { nome: "node" } }), true],
+    ["GASTOS", fatosPausa({ orcamento: { gasto: 1500, limite: 2000, fracao: 0.75 } }), false],
+    ["GASTOS", fatosPausa({ orcamento: { gasto: 1600, limite: 2000, fracao: 0.8 } }), true],
+    ["CHUVA", fatosPausa({ chuva: { emMin: 200, chance: 90, cidade: "X", inicio: 0 } }), false],
+    ["CHUVA", fatosPausa({ chuva: { emMin: 60, chance: 90, inicio: 0 } }), false],
+    ["CHUVA", fatosPausa({ chuva: { emMin: 60, chance: 90, cidade: "X", inicio: 0 } }), true],
+    ["PERGUNTAR", fatosPausa(), false],
+    ["PERGUNTAR", fatosPausa({ pergunta: { id: "hobby", texto: "O que você gosta?" } }), true],
   ];
   for (const [motor, f, pode] of casos) {
     const d = decidir(new Iniciativa(), f, {}, motor);
@@ -425,6 +484,13 @@ teste("frases: dono, lembretes e saudação pela hora", () => {
   assert.match(frase("AGENDA", fatosPausa({ compromisso: { ...compromisso(1), faltaMin: 1.2, local: "sala 3" } })), /^Daqui a 1 minuto você tem “Reunião com a Ana”, em sala 3/);
   assert.match(frase("ESPACO", fatosPausa({ discoLivreGB: 7 }), { dono: "Matheus" }), /7 GB livres, Matheus\..*quem decide é você/);
   assert.strictEqual(frase("AGENDA", fatosPausa()), null, "sem compromisso, sem frase");
+  assert.match(frase("INTERNET", fatosPausa({ offlineMin: 3.2 })), /^A internet caiu há 3 minutos/);
+  assert.match(frase("PESADO", fatosPausa({ cpuAltaMin: 7, cpuPorcento: 93, cpuTop: { nome: "Google Chrome", porcento: 180 } })), /CPU em 93% há 7 minutos.*Google Chrome \(180% de um núcleo\)/);
+  const brl = (n) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  assert.ok(frase("GASTOS", fatosPausa({ orcamento: { gasto: 1700, limite: 2000, fracao: 0.85 } })).includes(`${brl(1700)} dos ${brl(2000)} que separou para novembro (85%)`));
+  assert.match(frase("GASTOS", fatosPausa({ orcamento: { gasto: 2100, limite: 2000, fracao: 1.05 } })), /já passou/);
+  assert.match(frase("CHUVA", fatosPausa({ chuva: { emMin: 70, chance: 80, cidade: "Londrina", inicio: hora(16, 10) } })), /Vai chover em Londrina por volta das 16h10 \(80% de chance\)/);
+  assert.strictEqual(frase("PERGUNTAR", fatosPausa({ pergunta: { id: "x", texto: "Pergunta?" } })), "Pergunta?");
 });
 
 // ------------------------------------------------------------------ mente
@@ -464,6 +530,27 @@ teste("de ponta a ponta: a agenda do Calendário vira aviso uma vez", () => {
   assert.strictEqual(d.motor, "AGENDA");
   assert.match(d.texto, /Daqui a \d minutos você tem “Reunião”/);
   for (let i = 60; i < 180; i++) assert.notStrictEqual(mente.tique({ idleS: 1, app: "Code", agenda }, {}, t0 + i * 1000)?.motor, "AGENDA");
+});
+
+teste("perguntar: sem medo, uma pergunta de cada vez, sem repetir a respondida", () => {
+  const mente = new Mente({ sentidos: { ultimaConversa: hora(9), ultimoDia: "2026-11-28" } });
+  const sabado = new Date(2026, 10, 28, 15).getTime();
+  let d = null;
+  for (let i = 0; i < 90 && !d; i++) d = mente.tique({ idleS: 1, app: "Spotify", config: {} }, {}, sabado + i * 1000);
+  assert.ok(d, JSON.stringify(mente.iniciativa.ultimaDecisao));
+  assert.strictEqual(d.motor, "PERGUNTAR");
+  assert.match(d.texto, /cidade/, "começa pelo que liga um sentido dela");
+  const r = mente.ouviu("Londrina", sabado + 120_000);
+  assert.strictEqual(r.tema, "cidade");
+  assert.ok(r.recompensa > 0, "responder ensina a rede que perguntar deu certo");
+  mente.respondeuPergunta("cidade", {}, sabado + 120_000);
+  const reaberta = new Mente(JSON.parse(JSON.stringify(mente.salvar(sabado + 130_000))));
+  assert.strictEqual(reaberta.iniciativa.perguntadas.cidade.respondida, true);
+  // "agora não" numa pergunta: ela não insiste naquela
+  const ini = new Iniciativa();
+  decidir(ini, fatosPausa({ pergunta: { id: "musica", texto: "?" } }), {}, "PERGUNTAR");
+  assert.strictEqual(ini.resposta("agora não", hora(15, 1)).tema, "musica");
+  assert.strictEqual(ini.perguntadas.musica.pulada, true);
 });
 
 teste("estado para o painel e salvar/carregar da mente inteira", () => {

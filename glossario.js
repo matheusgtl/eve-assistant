@@ -19,6 +19,7 @@ const { LIMIAR_INICIO, LIMIAR_MIN, LIMIAR_AJUSTE, OCULTOS_MAX } = require("./pen
 const { MAX: MAX_LEMBRANCAS, VALIDADE, SIMILARIDADE_MIN } = require("./lembrancas.js");
 const {
   MAX_POR_DIA, LIMIAR_HZ, ACUMULO, INTERVALO, INTERVALO_GERAL, DEPOIS_DE_CONVERSAR, AGENDA_DE_MIN, AGENDA_ATE_MIN, ESPACO_GB,
+  INTERNET_MIN, PESADO_MIN, GASTOS_FRACAO, CHUVA_ATE_MIN,
 } = require("./iniciativa.js");
 
 const pct = (x) => `${Math.round(x * 100)}%`;
@@ -61,7 +62,7 @@ function secoes(nome) {
         ["Sinapse", "a ligação entre dois neurônios. O peso diz o quanto um pico de um empurra (ou segura) o outro."],
         ["Sentido", "neurônio que lê o Mac: hora do dia, app em uso, quanto tempo você está no computador, bateria. É como ela percebe o seu ritmo."],
         ["Humor", "o grupo de neurônios mais aceso agora: atenta, concentrada, animada, serena, preocupada, com saudade."],
-        ["Iniciativa", `quando ela fala por conta própria: cumprimentar, sugerir pausa, mandar dormir, avisar do Mac, puxar conversa, avisar de um compromisso que está chegando, avisar que o disco está enchendo. Precisa de vontade (${LIMIAR_HZ} Hz sustentados) e passa pelas travas; no máximo ${MAX_POR_DIA} por dia.`],
+        ["Iniciativa", `quando ela fala por conta própria: cumprimentar, sugerir pausa, mandar dormir, avisar do Mac, puxar conversa, avisar de um compromisso que está chegando, avisar que o disco está enchendo, que a internet caiu, que o Mac está pesado, que os gastos chegaram perto do limite, que vai chover, e perguntar algo para te conhecer. Precisa de vontade (${LIMIAR_HZ} Hz sustentados) e passa pelas travas; no máximo ${MAX_POR_DIA} por dia.`],
         ["Inibição", "neurônio que segura os outros. É o \"respeito\": quando você está ocupado ou acabou de conversar, ele apaga a vontade de interromper."],
         ["Aprender (plasticidade)", "quando você responde bem a uma iniciativa, as sinapses que levaram a ela ficam mais fortes; quando dispensa, enfraquecem. Aparece em [[REDE]] como \"puxa\" ou \"segura\"."],
         ["Assembleia", "um grupo de neurônios novo que nasce quando uma associação aprendida fica forte. É a rede crescendo. Cada uma ganha nota em `rede/assembleias/`."],
@@ -188,7 +189,7 @@ function gruposDeTravas() {
     [
       "4. O que ela faz sozinha, sem os agentes",
       [
-        "**A rede de linguagem só lê** (hora, bateria, lembretes, como ela está). Criar, mandar ou apagar é sempre dos agentes.",
+        "**A rede de linguagem lê** (hora, bateria, lembretes, como ela está) **e cria o lembrete dela** (desde 30/11/2026, pedido dele), só quando o código entende o pedido e a hora; a resposta diz o que foi gravado, e \"não era isso\" apaga. Mandar, apagar, Calendário e lembrete que repete são sempre dos agentes.",
         `**Os ajustes dela** (voz, abrir com o Mac) são a única exceção, e pedem ${pct(LIMIAR_AJUSTE)} de confiança.`,
         `**Ela só responde sozinha acima do limiar:** começa em ${pct(LIMIAR_INICIO)}, nunca fica abaixo de ${pct(LIMIAR_MIN)}, e sobe a cada correção dele.`,
         `**Lembranças** (respostas aprendidas com os agentes) só guardam conhecimento firme: nada que usou ferramenta, nada que envelhece (notícias, preço, \"hoje\"), nada sobre ele ou os dados dele, nenhum pedido ou ação. Até ${MAX_LEMBRANCAS}, cada uma vale ${dias(VALIDADE)} dias.`,
@@ -200,13 +201,15 @@ function gruposDeTravas() {
       [
         `**Vontade sustentada:** ${LIMIAR_HZ} Hz na rede e um acúmulo de ${ACUMULO}. Um pico sozinho não basta.`,
         `**No máximo ${MAX_POR_DIA} por dia**, com ${tempo(INTERVALO_GERAL)} entre uma e outra.`,
-        `**Cada tipo tem o seu intervalo:** pausa ${tempo(INTERVALO.PAUSA)}, dormir ${tempo(INTERVALO.DORMIR)}, cumprimentar ${tempo(INTERVALO.SAUDAR)}, avisar do Mac ${tempo(INTERVALO.AVISAR)}, puxar conversa ${tempo(INTERVALO.PAPO)}, avisar da agenda ${tempo(INTERVALO.AGENDA)}, avisar do disco ${tempo(INTERVALO.ESPACO)}.`,
+        `**Cada tipo tem o seu intervalo:** pausa ${tempo(INTERVALO.PAUSA)}, dormir ${tempo(INTERVALO.DORMIR)}, cumprimentar ${tempo(INTERVALO.SAUDAR)}, avisar do Mac ${tempo(INTERVALO.AVISAR)}, puxar conversa ${tempo(INTERVALO.PAPO)}, avisar da agenda ${tempo(INTERVALO.AGENDA)}, avisar do disco ${tempo(INTERVALO.ESPACO)}, internet ${tempo(INTERVALO.INTERNET)}, Mac pesado ${tempo(INTERVALO.PESADO)}, gastos ${tempo(INTERVALO.GASTOS)}, chuva ${tempo(INTERVALO.CHUVA)}, perguntar ${tempo(INTERVALO.PERGUNTAR)}.`,
         "**A agenda é a exceção do intervalo geral:** compromisso tem hora. Mesmo assim, cada evento é avisado uma vez só, e as travas de respeito valem igual (chamada, longe, conversando).",
         "**Ela só olha a agenda se o Calendário já deu acesso:** sem acesso, desiste. Nunca abre a janela de permissão sozinha.",
         `**Silêncio depois de conversar:** ${tempo(DEPOIS_DE_CONVERSAR)}.`,
         "**Respeito:** um neurônio inibidor apaga a vontade de interromper quando ele está ocupado.",
         "**Verdade:** só fala se o fato for real: pausa só com 75 min seguidos no Mac; dormir só entre 23h e 5h e com ele mexendo no Mac; avisar só na bateria, com 20% ou menos; puxar conversa só depois de 8 h sem conversar.",
         `**Verdade, agenda e disco:** agenda só com evento de hora marcada (dia inteiro não conta) que começa entre ${AGENDA_DE_MIN} e ${AGENDA_ATE_MIN} min; disco só com ${ESPACO_GB} GB livres ou menos, lido do \`df\`. No disco ela só oferece procurar: apagar continua sendo com o sim dele.`,
+        `**Verdade, 2ª leva:** internet só fora do ar há ${INTERNET_MIN} min; Mac pesado só com a CPU acima de 85% há ${PESADO_MIN} min e com o nome de quem pesa; gastos só com o limite que ele mesmo deu e ${Math.round(GASTOS_FRACAO * 100)}% dele gastos; chuva só com a previsão do Open-Meteo para a cidade que ele disse, nas próximas ${CHUVA_ATE_MIN / 60} h.`,
+        "**Perguntas:** cada uma é feita uma vez; sem resposta, volta depois de 3 dias; \"agora não\" ou \"prefiro não dizer\" não insiste. O medo (receio) não segura a vontade de perguntar; foco, pressa, expediente e respeito seguram.",
       ],
     ],
   ];

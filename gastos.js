@@ -575,6 +575,15 @@ class Gastos {
     };
   }
 
+  /// 30/11/2026: quanto ele gastou no mês até agora, em reais (para o
+  /// sentido ORCAMENTO da rede). Mesma conta do resumo: sem entradas, saldo
+  /// nem previstos.
+  async gastoDoMes(agora = new Date()) {
+    const mes = hoje(agora).slice(0, 7);
+    const itens = (await this.lerMes(mes)).filter((i) => !PREVISTO.has(i.categoria) && i.data <= hoje(agora));
+    return resumir(itens).gastos / 100;
+  }
+
   /// Quanto ele tem na conta corrente agora: o último Saldo que ele informou,
   /// mais as entradas, menos os gastos que saíram da conta depois dele.
   async saldoEmConta(agora) {

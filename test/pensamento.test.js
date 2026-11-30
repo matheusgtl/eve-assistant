@@ -2,8 +2,9 @@
 // no Obsidian (cerebroRede.js). Sem rede, sem Electron, em pasta temporária.
 //
 // A regra que mais importa aqui: ela NUNCA responde sozinha a um pedido de
-// ação. Responder local um "me lembra de…" seria dizer que fez o que não fez —
-// o erro que o roteamento antigo cometeu em 02/11 (ver README, Provedores).
+// ação que não FEZ. O roteamento antigo de 02/11 dizia "feito" sem fazer (ver
+// README, Provedores). Desde 30/11/2026 o lembrete DELA é a exceção pedida por
+// ele: a resposta só sai depois de lembretes.js gravar de verdade.
 // Rode com: node test/pensamento.test.js
 
 const assert = require("node:assert");
@@ -77,7 +78,11 @@ const hora = (h, m = 0) => new Date(2026, 10, 26, h, m).getTime();
 
   // Pedidos de AÇÃO e perguntas que só parecem dela: sempre para os agentes.
   const DOS_AGENTES = [
-    "me lembra de comprar leite amanhã", "cria um lembrete pra amanhã às 9", "me lembra de tomar remédio às 22h",
+    // lembrete que o código não entende, que mexe em outro, que repete ou que
+    // vai para outro lugar: dos agentes
+    "me lembra todo dia às 8 de beber água", "me avisa quando acabar o download", "me lembra dia 25 de comprar presente",
+    "cancela o lembrete do pão", "muda o lembrete de amanhã para as 10", "me lembra amanhã de abrir o spotify e manda oi pro joão",
+    "coloca no calendário amanhã às 10 reunião", "cria um lembrete no app lembretes pra amanhã",
     "manda oi pro joão", "manda uma mensagem pra minha mãe", "abre o spotify", "oi, abre o spotify",
     "apaga esse arquivo", "pesquisa o preço do ps5", "quanto é 20% de 300", "registra 30 reais de uber",
     "marca reunião amanhã às 10", "que horas são em tóquio", "bateria de carro boa",
@@ -92,6 +97,56 @@ const hora = (h, m = 0) => new Date(2026, 10, 26, h, m).getTime();
       assert.strictEqual(d.acao, "agente", `respondeu sozinha (${d.intencao} ${d.confianca})`);
     });
   }
+
+  // 30/11/2026: "me avisa daqui 5 minutos" agora é dela.
+  const { Lembretes } = require("../lembretes.js");
+  const pastaL = fs.mkdtempSync(path.join(os.tmpdir(), "eve-lemb-"));
+  const DELA = [
+    ["me avisa daqui 5 minutos para eu tomar meu remédio", "Tomar meu remédio", 5 * 60_000, /Hoje às .* eu te aviso: tomar seu remédio\./],
+    ["me lembra de comprar leite amanhã", "Comprar leite", null, /^Combinado\. Amanhã às 09:00 eu te aviso: comprar leite\./],
+    ["cria um lembrete pra amanhã às 9", "Lembrete", null, /^Combinado\. Amanhã às 09:00 eu te aviso\.$/],
+    ["Sexta, me lembra de ligar pro João às 15h30", "Ligar pro João", null, /ligar pro João/],
+  ];
+  for (const [frase, texto, emMs, resposta] of DELA) {
+    await teste(`"${frase}" é dela: cria o lembrete e diz o que gravou`, async () => {
+      const lemb = new Lembretes({ arquivo: path.join(pastaL, `l-${Math.random()}.json`) });
+      const pe = new Pensamento();
+      const agora = new Date(2026, 10, 30, 14, 0).getTime();
+      const d = pe.avaliar(frase, {}, agora);
+      assert.strictEqual(d.acao, "local", JSON.stringify(d));
+      assert.strictEqual(d.intencao, "lembrar");
+      const r = await pe.responder(d, frase, { criarLembrete: (x) => lemb.criar(x) }, agora);
+      lemb.parar();
+      const [item] = lemb.listar();
+      assert.ok(item, "o lembrete tem de existir de verdade");
+      assert.strictEqual(item.texto, texto);
+      if (emMs) assert.strictEqual(Date.parse(item.iso), agora + emMs);
+      assert.match(r, resposta);
+    });
+  }
+  await teste("lembrete local: \"não era isso\" desfaz e manda para os agentes", async () => {
+    const lemb = new Lembretes({ arquivo: path.join(pastaL, "desfaz.json") });
+    const pe = new Pensamento();
+    const agora = new Date(2026, 10, 30, 14, 0).getTime();
+    const d = pe.avaliar("me lembra de tomar remédio às 22h", {}, agora);
+    await pe.responder(d, "me lembra de tomar remédio às 22h", { criarLembrete: (x) => lemb.criar(x) }, agora);
+    const id = lemb.listar()[0].id;
+    const c = pe.avaliar("não era isso", {}, agora + 30_000);
+    assert.strictEqual(c.acao, "agente");
+    assert.strictEqual(c.desfazer?.lembrete, id, "a correção diz qual lembrete desfazer");
+    assert.ok(pe.limiares.lembrar > 0.7, "e ela fica mais cuidadosa com lembrete");
+    lemb.parar();
+  });
+  await teste("lembrete local sem quem grave (ou com erro) vai para os agentes", async () => {
+    const pe = new Pensamento();
+    const d = pe.avaliar("me lembra de tomar remédio às 22h", {}, new Date(2026, 10, 30, 14, 0).getTime());
+    assert.strictEqual(await pe.responder(d, "me lembra de tomar remédio às 22h", {}), null);
+    assert.strictEqual(await pe.responder(d, "me lembra de tomar remédio às 22h", { criarLembrete: () => ({ erro: "x" }) }), null);
+  });
+  await teste("o agente que cria lembrete ensina a intenção dela", () => {
+    const pe = new Pensamento();
+    assert.strictEqual(pe.aposAgente("bota um aviso pra daqui 15 minutos de olhar o forno", ["create_reminder"]), "lembrar");
+  });
 
   await teste("esperando um sim/não ou com anexo, nada é local", () => {
     assert.strictEqual(new Pensamento().avaliar("oi", { bloqueado: true }).acao, "agente");
@@ -201,7 +256,7 @@ const hora = (h, m = 0) => new Date(2026, 10, 26, h, m).getTime();
   });
   await teste("ferramenta de ação nunca vira intenção local", () => {
     const pe = new Pensamento();
-    for (const f of ["create_reminder", "send_message", "trash_file", "web_search", "run_command", "navegador"]) {
+    for (const f of ["send_message", "trash_file", "web_search", "run_command", "navegador"]) {
       pe.avaliar("faz isso");
       assert.notStrictEqual(pe.aposAgente("faz isso pra mim " + f, [f]), "lembretes");
     }

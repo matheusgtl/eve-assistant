@@ -25,6 +25,7 @@
 
 const { Rede } = require("./rede.js");
 const { Sentidos } = require("./sentidos.js");
+const { proximaPergunta, reais } = require("./perguntas.js");
 
 const MIN = 60_000;
 // 26/11/2026, "quero que ela interaja melhor e com menos travas": as travas
@@ -49,11 +50,21 @@ const INTERVALO = {
   PAPO: 8 * 60 * MIN,
   AGENDA: 10 * MIN,
   ESPACO: 24 * 60 * MIN,
+  // 30/11/2026 (2ª leva)
+  INTERNET: 60 * MIN,
+  PESADO: 2 * 60 * MIN,
+  GASTOS: 3 * 24 * 60 * MIN,
+  CHUVA: 6 * 60 * MIN,
+  PERGUNTAR: 3 * 60 * MIN,
 };
 // Faixa em que o aviso da agenda vale: menos de 2 min já é tarde para avisar.
 const AGENDA_DE_MIN = 2;
 const AGENDA_ATE_MIN = 20;
 const ESPACO_GB = 10;
+const INTERNET_MIN = 2; //  fora do ar há 2 min (piscada não conta)
+const PESADO_MIN = 5; //    CPU acima de 85% há 5 min
+const GASTOS_FRACAO = 0.8; // 80% do que ele disse que quer gastar no mês
+const CHUVA_ATE_MIN = 180; // chuva nas próximas 3 h
 const AVISADOS_MAX = 30;
 
 // As condições de VERDADE de cada iniciativa (trava 2).
@@ -68,6 +79,11 @@ const FATO = {
   PAPO: (f) => f.semConversaH >= 8,
   AGENDA: (f) => !!f.compromisso && f.compromisso.faltaMin >= AGENDA_DE_MIN && f.compromisso.faltaMin <= AGENDA_ATE_MIN,
   ESPACO: (f) => Number.isFinite(f.discoLivreGB) && f.discoLivreGB <= ESPACO_GB,
+  INTERNET: (f) => f.offlineMin >= INTERNET_MIN,
+  PESADO: (f) => f.cpuAltaMin >= PESADO_MIN && !!f.cpuTop?.nome,
+  GASTOS: (f) => !!f.orcamento && f.orcamento.fracao >= GASTOS_FRACAO,
+  CHUVA: (f) => !!f.chuva && f.chuva.emMin >= 0 && f.chuva.emMin <= CHUVA_ATE_MIN && !!f.chuva.cidade,
+  PERGUNTAR: (f) => !!f.pergunta?.id,
 };
 
 // Escolha determinística por instante (testável); varia ao longo do dia.
@@ -131,6 +147,31 @@ function frase(motor, f, { dono = "", lembretesHoje = 0 } = {}) {
       if (!Number.isFinite(f.discoLivreGB)) return null;
       return `O disco está com só ${f.discoLivreGB} GB livres${voce}. Quer que eu procure o que dá para apagar? Eu só mostro, quem decide é você.`;
     }
+    case "INTERNET":
+      return `A internet caiu há ${Math.max(INTERNET_MIN, Math.round(f.offlineMin))} minutos. Até voltar, eu respondo o que dá sem ela: hora, lembretes, agenda e o Mac.`;
+    case "PESADO": {
+      if (!f.cpuTop?.nome) return null;
+      const pct = Number.isFinite(f.cpuPorcento) ? ` em ${Math.round(f.cpuPorcento)}%` : " alta";
+      const dele = Number.isFinite(f.cpuTop.porcento) ? ` (${Math.round(f.cpuTop.porcento)}% de um núcleo)` : "";
+      return `O Mac está com a CPU${pct} há ${Math.round(f.cpuAltaMin)} minutos. Quem mais puxa é o ${f.cpuTop.nome}${dele}.`;
+    }
+    case "GASTOS": {
+      const o = f.orcamento;
+      if (!o) return null;
+      const mes = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"][new Date(agora).getMonth()];
+      const pct = Math.round(o.fracao * 100);
+      return o.fracao >= 1
+        ? `Você já passou do que separou para ${mes}: ${reais(o.gasto)} de ${reais(o.limite)} (${pct}%).`
+        : `Você já gastou ${reais(o.gasto)} dos ${reais(o.limite)} que separou para ${mes} (${pct}%).`;
+    }
+    case "CHUVA": {
+      const c = f.chuva;
+      if (!c?.cidade) return null;
+      const quando = c.emMin <= 15 ? "daqui a pouco" : `por volta das ${horaDe(c.inicio)}`;
+      return `Vai chover em ${c.cidade} ${quando} (${Math.round(c.chance)}% de chance). Se for sair, leva guarda-chuva.`;
+    }
+    case "PERGUNTAR":
+      return f.pergunta?.texto || null;
     case "PAPO":
       return escolher([
         `Faz tempo que a gente não conversa${voce}. Quer que eu organize alguma coisa para você?`,
@@ -154,12 +195,17 @@ class Iniciativa {
     this.hojeN = Number(salvo.hojeN) || 0;
     // Eventos da agenda já avisados: cada um uma vez só.
     this.avisados = Array.isArray(salvo.avisados) ? salvo.avisados.filter((x) => typeof x === "string").slice(-AVISADOS_MAX) : [];
+    // As perguntas dela: {id: {em, respondida?, pulada?}} (perguntas.js).
+    this.perguntadas = {};
+    for (const [id, v] of Object.entries(salvo.perguntadas && typeof salvo.perguntadas === "object" ? salvo.perguntadas : {})) {
+      if (v && Number.isFinite(Number(v.em))) this.perguntadas[id] = { em: Number(v.em), respondida: !!v.respondida, pulada: !!v.pulada };
+    }
     this.pendente = null; // {motor, em, contexto}
     this.ultimaDecisao = null;
   }
 
   salvar() {
-    return { ultimaPor: this.ultimaPor, ultima: this.ultima, dia: this.dia, hojeN: this.hojeN, avisados: this.avisados };
+    return { ultimaPor: this.ultimaPor, ultima: this.ultima, dia: this.dia, hojeN: this.hojeN, avisados: this.avisados, perguntadas: this.perguntadas };
   }
 
   /// Por que ela NÃO pode falar agora (ou null se pode). Trava 3 e 4.
@@ -167,7 +213,7 @@ class Iniciativa {
     if (!ligada) return "desligada";
     if (ocupada) return "ocupada";
     if (f.categoria === "CHAMADA") return "chamada";
-    if (f.idleS >= 120 && motor !== "SAUDAR") return "longe";
+    if ((f.idleS >= 120 || f.telaBloqueada) && motor !== "SAUDAR") return "longe";
     if (agora - (this.ultimaConversaEm || 0) < DEPOIS_DE_CONVERSAR) return "conversando";
     if (motor !== "AGENDA" && agora - this.ultima < INTERVALO_GERAL) return "intervalo";
     if (motor === "AGENDA" && f.compromisso && this.avisados.includes(f.compromisso.id)) return "já avisou";
@@ -209,7 +255,8 @@ class Iniciativa {
     this.ultimaPor[melhor] = agora;
     this.acumulo[melhor] = 0;
     if (melhor === "AGENDA") this.avisados = [...this.avisados, f.compromisso.id].slice(-AVISADOS_MAX);
-    this.pendente = { motor: melhor, em: agora, contexto: { ...canais } };
+    if (melhor === "PERGUNTAR") this.perguntadas[f.pergunta.id] = { em: agora };
+    this.pendente = { motor: melhor, em: agora, contexto: { ...canais }, tema: melhor === "PERGUNTAR" ? f.pergunta.id : null };
     return { motor: melhor, texto };
   }
 
@@ -221,7 +268,15 @@ class Iniciativa {
     const recompensa = DISPENSA.test(t) ? -1 : AGRADECE.test(t) ? 1 : 0.3;
     const p = this.pendente;
     this.pendente = null;
-    return { motor: p.motor, recompensa, contexto: p.contexto };
+    // Pergunta dela que ele dispensou: não insiste nela.
+    if (p.tema && recompensa < 0) this.perguntadas[p.tema] = { ...this.perguntadas[p.tema], pulada: true };
+    return { motor: p.motor, recompensa, contexto: p.contexto, tema: p.tema || null };
+  }
+
+  /// A pergunta foi respondida (ou ele não quis responder): não volta.
+  respondeu(tema, { pulada = false } = {}, agora = Date.now()) {
+    if (!tema) return;
+    this.perguntadas[tema] = { em: this.perguntadas[tema]?.em || agora, respondida: !pulada, pulada };
   }
 
   /// Clicou na notificação: um pouco de reforço.
@@ -263,10 +318,14 @@ class Mente {
     };
   }
 
-  /// Um segundo de vida. leitura: {idleS, app, bateria, agenda, disco}. opcoes: {ligada,
+  /// Um segundo de vida. leitura: {idleS, app, bateria, agenda, disco, tela,
+  /// offlineDesde, cpu, lembrete, orcamento, chuva, expediente, config}. opcoes: {ligada,
   /// ocupada, dono, lembretesHoje}. Devolve {motor, texto} ou null.
   tique(leitura, opcoes = {}, agora = Date.now(), ms = 1000) {
-    this.canais = this.sentidos.ler(leitura, agora);
+    // O que ela quer saber de você: vem da configuração (o que falta) e do
+    // que ela já perguntou (perguntas.js).
+    const pergunta = leitura.config ? proximaPergunta(leitura.config, this.iniciativa.perguntadas, agora) : null;
+    this.canais = this.sentidos.ler({ ...leitura, pergunta }, agora);
     this.rede.estimular(this.canais);
     this.rede.passo(ms);
     const decisao = this.iniciativa.avaliar(
@@ -297,6 +356,12 @@ class Mente {
       else if (r.recompensa >= 1) this.sentidos.pulsar("AGRADECE", agora, 2 * MIN);
     }
     return r;
+  }
+
+  /// Ele respondeu (ou não quis responder) a uma pergunta dela.
+  respondeuPergunta(tema, { pulada = false } = {}, agora = Date.now()) {
+    this.iniciativa.respondeu(tema, { pulada }, agora);
+    this.evento({ tipo: "respondeu-pergunta", tema, pulada }, agora);
   }
 
   abriuNotificacao(agora = Date.now()) {
@@ -368,4 +433,5 @@ class Mente {
 module.exports = {
   Mente, Iniciativa, frase, duracao, DISPENSA, AGRADECE, INTERVALO, INTERVALO_GERAL, DEPOIS_DE_CONVERSAR, FATO,
   LIMIAR_HZ, ACUMULO, MAX_POR_DIA, AGENDA_DE_MIN, AGENDA_ATE_MIN, ESPACO_GB,
+  INTERNET_MIN, PESADO_MIN, GASTOS_FRACAO, CHUVA_ATE_MIN,
 };
