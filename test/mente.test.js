@@ -385,6 +385,10 @@ teste("trava: fatos de cada iniciativa", () => {
     ["AVISAR", fatosPausa({ bateria: 15, naBateria: true }), true],
     ["SAUDAR", fatosPausa(), false],
     ["SAUDAR", fatosPausa({ voltou: { longeS: 3600 } }), true],
+    // 01/12/2026, 03:59: "Boa noite, Matheus! Bem-vindo de volta." De
+    // madrugada, quem volta ao Mac ouve o DORMIR, não um cumprimento.
+    ["SAUDAR", fatosPausa({ agora: hora(3, 59), voltou: { longeS: 3600 } }), false],
+    ["SAUDAR", fatosPausa({ agora: hora(5, 30), voltou: { longeS: 3600 } }), true],
     ["PAPO", fatosPausa({ semConversaH: 5 }), false],
     ["PAPO", fatosPausa({ semConversaH: 30 }), true],
     ["AGENDA", fatosPausa(), false],

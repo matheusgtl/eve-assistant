@@ -81,6 +81,67 @@ const DIZ_TUDO =
   /\b(?:j[áa] )?(?:li|lido|vi|visto|olhei|consultei|percorri|revisei|analisei|fiz|anotei|terminei)\s+(?:tudo|todas?|todos|o notion inteiro|cada)\b|\btodas as (?:p[áa]ginas|notas|telas)\b/i;
 const ADMITE_PARCIAL = /\b(?:s[óo] (?:uma )?parte|parei|n[ãa]o terminei|faltam?|ainda n[ãa]o)\b/i;
 
+// 01/12/2026, 22:27: "Ficou tudo ajustado, Matheus." num turno sem nenhuma
+// ferramenta. Só a frase que AFIRMA ter feito agora: "ficou tudo X", "tudo X"
+// e o verbo no começo da frase. Pergunta, passado ("ontem lancei") e "eu já
+// anotei que você mora em Londrina" (fala do que já está no cofre) ficam de
+// fora.
+const FEITO = "(?:lancei|registrei|ajustei|atualizei|corrigi|anotei|salvei|agendei|apaguei|removi|gravei)";
+const DIZ_FEITO = new RegExp(
+  `(?:\\bficou tudo|\\bficaram todos|^tudo) (?:ajustado|lan[çc]ado|registrado|atualizado|anotado|salvo|corrigido)\\b` +
+  `|^(?:pronto[.!,]?\\s*|feito[.!,]?\\s*)?(?:eu )?${FEITO}\\b`,
+  "i"
+);
+const PASSADO = /\b(?:ontem|anteontem|antes|semana passada|m[êe]s passado|naquele dia|lembra|dia \d|em \d{1,2}\/\d)/i;
+const frases = (t) => String(t || "").split(/(?<=[.!?\n])\s+/).map((f) => f.replace(/^[\s*_#>-]+/, "").trim()).filter(Boolean);
+
+// CONTAS DE CABEÇA (01/12/2026, 22:27). Depois de ele contar o salário novo,
+// ela respondeu com o vale de 22 dias, o dízimo e a "sobra estimada" do mês
+// sem calcular nem consultar_gastos — e a sobra
+// contava o vale (que é do Alelo) como dinheiro na conta. A regra "conta é do
+// código" estava no prompt e na nota das finanças; aqui ela vira trava. O
+// critério é objetivo: um valor em reais que não estava em NADA que ela leu
+// (prompt, notas, conversa, resultado de ferramenta) foi produzido por ela.
+const REAIS = /R\$\s?(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?)/g;
+const APROXIMADO = /(?:uns|umas|cerca de|quase|mais ou menos|aproximadamente|perto de|por volta de|~)\s*$/i;
+function centavosDe(token) {
+  let t = String(token).replace(/[^\d,.]/g, "").replace(/[.,]$/, "");
+  if (!t) return null;
+  const v = t.lastIndexOf(","), p = t.lastIndexOf(".");
+  if (v > p) t = t.replace(/\./g, "").replace(",", ".");
+  else if (p > v && v >= 0) t = t.replace(/,/g, "");
+  else if (p >= 0 && /^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, "");
+  const n = Number(t);
+  return Number.isFinite(n) ? Math.round(n * 100) : null;
+}
+function numerosDe(texto) {
+  const vistos = new Set();
+  for (const m of String(texto || "").matchAll(/\d[\d.,]*/g)) {
+    const c = centavosDe(m[0]);
+    if (c !== null) vistos.add(c);
+  }
+  return vistos;
+}
+/// Os valores em reais da resposta que ela não leu em lugar nenhum, ou null.
+function contasDeCabeca(resposta, entrada) {
+  if (!String(entrada || "").trim()) return null;
+  const conhecidos = numerosDe(entrada);
+  const novos = [];
+  for (const m of String(resposta || "").matchAll(REAIS)) {
+    if (APROXIMADO.test(String(resposta).slice(Math.max(0, m.index - 24), m.index))) continue;
+    const c = centavosDe(m[1]);
+    if (c === null || c === 0 || conhecidos.has(c)) continue;
+    const dito = `R$ ${m[1]}`;
+    if (!novos.includes(dito)) novos.push(dito);
+  }
+  if (!novos.length) return null;
+  const lista = novos.length === 1 ? novos[0] : `${novos.slice(0, -1).join(", ")} e ${novos[novos.length - 1]}`;
+  return (
+    `Atenção: ${lista} ${novos.length === 1 ? "é conta que eu fiz" : "são contas que eu fiz"} de cabeça, ` +
+    "sem a calculadora nem o controle de gastos. Não confie nesses números antes de eu conferir."
+  );
+}
+
 function reconheceFalha(texto) {
   return ADMITE.test(String(texto || ""));
 }
@@ -131,10 +192,14 @@ class Honestidade {
   resolvida(c, depois) {
     const ferramenta = c.desvio?.ferramenta || c.nome;
     const alvo = chave(c.desvio?.alvo || c.alvo);
+    // 01/12/2026, 22:27: a chamada sem alvo é argumento malformado ("faltou
+    // o campo nome"): nada foi feito, e o próximo sucesso da mesma ferramenta
+    // é a mesma tentativa, agora com o alvo certo.
+    const semAlvo = !c.alvo || /faltou o campo|argumentos? inv[áa]lid/i.test(c.motivo);
     return depois.some(
       (d) =>
         d.ok &&
-        ((d.nome === c.nome && d.alvo === c.alvo) ||
+        ((d.nome === c.nome && (d.alvo === c.alvo || semAlvo)) ||
           (c.desvio && d.nome === ferramenta && chave(d.alvo) === alvo))
     );
   }
@@ -146,8 +211,19 @@ class Honestidade {
     );
   }
 
+  /// Diz que fez agora ("ficou tudo ajustado", "atualizei a nota") sem ter
+  /// tentado nenhuma ação neste turno?
+  dizQueFezSemFazer(resposta) {
+    // Tentou alguma ação: o que deu errado é com o aviso de falha, abaixo.
+    if (this.chamadas.some((c) => ACOES[c.nome] && !c.consulta)) return false;
+    return frases(resposta).some((f) => DIZ_FEITO.test(f) && !PASSADO.test(f) && !/\?\s*$/.test(f));
+  }
+
   /// O texto a acrescentar no fim da resposta, ou null se não precisa.
   aviso(resposta) {
+    if (this.dizQueFezSemFazer(resposta)) {
+      return "Correção: neste pedido eu não lancei nem mudei nada. O que eu disse acima ainda não ficou registrado em lugar nenhum.";
+    }
     // A mesma falha no mesmo alvo é uma só (28/11/2026, 02:45: nove iguais).
     const vistas = new Set();
     const falhas = this.pendentes().filter((c) => {
@@ -177,4 +253,4 @@ class Honestidade {
   }
 }
 
-module.exports = { Honestidade, DIZ_TUDO, reconheceFalha, alvoDe, motivoDe, soOlha, chave, ACOES };
+module.exports = { Honestidade, contasDeCabeca, DIZ_FEITO, DIZ_TUDO, reconheceFalha, alvoDe, motivoDe, soOlha, chave, ACOES };

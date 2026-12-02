@@ -1834,6 +1834,12 @@ const PROVEDORES = {
     // Pedindo isto, o Groq devolve o consumo no último pedaço do streaming —
     // e aí o painel mostra número medido em vez de estimativa.
     extra: { stream_options: { include_usage: true } },
+    // 01/12/2026, 22:21: "Request too large … on output tokens per minute
+    // (OTPM): Limit 1000, Requested 1047". O Groq
+    // passou a cobrar o max_tokens PEDIDO contra um teto de 1.000 por minuto:
+    // com 1.024 ou 2.048 a voz de conversa nunca passava e a reserva falava
+    // no lugar dela (29/11, 23:30 também). Resposta de conversa cabe em 900.
+    saidaMax: 900,
   },
   mistral: {
     nome: "Mistral",
@@ -2093,6 +2099,35 @@ async function checkOpenAI(provider, apiKey) {
   }
 }
 
+/// O max_tokens do pedido, cortado no teto de saída do provedor (saidaMax).
+function tetoDeSaida(corpo, def = {}) {
+  if (!def.saidaMax || !(corpo.max_tokens > def.saidaMax)) return corpo;
+  return { ...corpo, max_tokens: def.saidaMax };
+}
+
+/// O texto de tudo o que vai num pedido, para saber de onde saiu um número.
+function textoDaEntrada(mensagens = []) {
+  return mensagens
+    .map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content ?? "")) + (m.tool_calls ? JSON.stringify(m.tool_calls) : ""))
+    .join("\n");
+}
+
+/// O que os cérebros deste turno leram, juntando ação, conversa, reserva e os
+/// degraus da corrente. Só conta o que foi lido desde `desde` (o início do
+/// turno). Provedor que não expõe a entrada (Gemini, Claude) não entra; sem
+/// nada, a trava das contas não julga.
+function entradaDoTurno(cerebro, desde = 0, vistos = new Set()) {
+  if (!cerebro || typeof cerebro !== "object" || vistos.has(cerebro)) return "";
+  vistos.add(cerebro);
+  const partes = [];
+  if (cerebro.vista && cerebro.vista.em >= desde) partes.push(cerebro.vista.texto);
+  for (const filho of [cerebro.acao, cerebro.conversa, cerebro.reserva, ...(cerebro.cerebros?.values?.() || [])]) {
+    const t = entradaDoTurno(filho, desde, vistos);
+    if (t) partes.push(t);
+  }
+  return partes.join("\n");
+}
+
 class OpenAIBrain {
   /// `semFerramentas` é a voz de conversa: o mesmo cérebro, sem as 30
   /// definições no pedido. Não é economia de enfeite — são 2.463 dos 3.921
@@ -2173,7 +2208,7 @@ class OpenAIBrain {
           "content-type": "application/json",
           authorization: `Bearer ${this.apiKey}`,
         },
-        body: JSON.stringify({ ...corpo, ...(this.def.extra || {}), stream: true }),
+        body: JSON.stringify({ ...tetoDeSaida(corpo, this.def), ...(this.def.extra || {}), stream: true }),
         signal: prazo.signal,
       });
 
@@ -2284,6 +2319,9 @@ class OpenAIBrain {
       );
 
       relatarUso(onUso, this.provider, this.model, { uso, texto, _limites: limites }, corpoDoPedido);
+      // Tudo o que ela LEU neste pedido (prompt, notas, conversa, resultados):
+      // a trava das contas de cabeça compara a resposta com isto (honestidade.js).
+      this.vista = { texto: textoDaEntrada(corpoDoPedido.messages), em: Date.now() };
 
       // O histórico precisa guardar a chamada no formato que a API devolveu,
       // senão a resposta da ferramenta no turno seguinte fica órfã e o pedido
@@ -3094,6 +3132,9 @@ function createBrain(config = {}, { prompt } = {}) {
 
 module.exports = {
   CerebroDeDuasVozes,
+  entradaDoTurno,
+  textoDaEntrada,
+  tetoDeSaida,
   vazaIdentidade,
   normalFrase,
   guardaDeLaco,

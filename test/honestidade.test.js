@@ -185,4 +185,72 @@ const OK = JSON.stringify({ ok: true });
   assert.ok(!/e mais/.test(aviso), aviso);
 }
 
+// 01/12/2026, 22:27:56: anotar_memoria veio sem "nome" (o nome virou a chave
+// do argumento), falhou; ela tentou de novo com o nome e gravou. O aviso
+// disse "Não consegui anotar na memória (faltou o campo nome)" com a nota
+// salva. Falha sem alvo (argumento malformado) se resolve com o próximo
+// sucesso da mesma ferramenta.
+{
+  const h = new Honestidade();
+  h.chamou("anotar_memoria", { novo_emprego_efetivacao_2026_12: "..." });
+  h.resultado("anotar_memoria", { ok: false, texto: 'erro: faltou o campo "nome". Os campos de anotar_memoria são: nome' });
+  h.chamou("anotar_memoria", { nome: "Efetivação em Desenvolvimento", pasta: "fatos" });
+  h.resultado("anotar_memoria", { ok: false, texto: 'erro: já existe "fatos/financas-do-matheus" sobre este assunto.' });
+  h.chamou("anotar_memoria", { nome: "Efetivação em Desenvolvimento", pasta: "fatos" });
+  h.resultado("anotar_memoria", { ok: true, texto: "ok" });
+  assert.deepStrictEqual(h.pendentes(), []);
+  assert.strictEqual(h.aviso("A nota foi salva na memória."), null);
+}
+
+// Sem nenhum sucesso depois, a falha sem alvo continua sendo dita.
+{
+  const h = new Honestidade();
+  h.chamou("anotar_memoria", {});
+  h.resultado("anotar_memoria", { ok: false, texto: 'erro: faltou o campo "nome".' });
+  assert.ok(h.aviso("Anotado!"));
+}
+
+// 01/12/2026, 22:27: "Ficou tudo ajustado, Matheus." num turno sem ferramenta
+// nenhuma — o livro continuava com os lançamentos errados.
+{
+  const h = new Honestidade();
+  assert.match(h.aviso("Ficou tudo ajustado, Matheus. Aqui está o resumo final do seu mês."), /não lancei nem mudei nada/);
+  const h2 = new Honestidade();
+  assert.match(h2.aviso("Pronto. Atualizei a nota das finanças."), /não lancei nem mudei nada/);
+  // Com uma ação que deu certo, é verdade.
+  const h3 = new Honestidade();
+  h3.chamou("registrar_gasto", { descricao: "iFood" });
+  h3.resultado("registrar_gasto", { ok: true, texto: "ok" });
+  assert.strictEqual(h3.aviso("Ficou tudo lançado."), null);
+  // Falar do passado não é dizer que fez agora.
+  const h4 = new Honestidade();
+  assert.strictEqual(h4.aviso("Ontem eu lancei R$ 30 no iFood, lembra?"), null);
+  assert.strictEqual(h4.aviso("Quer que eu lance isso?"), null);
+}
+
+// CONTAS DE CABEÇA (01/12/2026, 22:27; valores fictícios): o vale de 22 dias,
+// o dízimo e a "sobra estimada" do mês sem calcular nem
+// consultar_gastos. Valor em reais que não estava em nada que ela leu (prompt,
+// conversa, resultado de ferramenta) saiu da cabeça dela.
+{
+  const { contasDeCabeca } = require("../honestidade.js");
+  const entrada =
+    "meu salário mudou para 1500 + o vale de 20,00 reais por dia\n" +
+    '{"agora_na_conta":"R$ 1.234,56","fim_do_mes":"R$ 987,65"} registrar_gasto {"valor":45}';
+  const resposta =
+    "- **Salário bruto:** R$ 1.500,00\n- **Vale (22 dias):** R$ 440,00\n" +
+    "- **Taxa fixa (3%):** R$ 45,00\n- **Dízimo (10% do salário):** R$ 150,00\n" +
+    "- **Sobra estimada para o mês:** R$ 1.745,00\nNa conta: R$ 1.234,56.";
+  const aviso = contasDeCabeca(resposta, entrada);
+  assert.ok(aviso, "conta de cabeça tem de ser apontada");
+  for (const v of ["R$ 440,00", "R$ 150,00", "R$ 1.745,00"]) assert.ok(aviso.includes(v), `${v} em: ${aviso}`);
+  for (const v of ["R$ 1.500", "R$ 45,00", "R$ 1.234,56"]) assert.ok(!aviso.includes(v), `${v} veio de fora: ${aviso}`);
+  // Tudo saiu do que ela leu: nada a dizer.
+  assert.strictEqual(contasDeCabeca("Na conta: R$ 1.234,56; no fim do mês, R$ 987,65.", entrada), null);
+  // Aproximação dita como aproximação não é conta.
+  assert.strictEqual(contasDeCabeca("Dá uns R$ 450 por mês de vale.", entrada), null);
+  // Sem a entrada (provedor que não a expõe): não julga.
+  assert.strictEqual(contasDeCabeca(resposta, ""), null);
+}
+
 console.log("✓ honestidade: falha de ferramenta não vira \"feito\"; falha resolvida não vira \"não consegui\"");

@@ -22,6 +22,9 @@
 // Os passos são lidos sob demanda, pela ferramenta usar_skill. Mesma economia
 // da memória: o índice inteiro viaja em toda pergunta, o conteúdo não.
 
+// Data local, não UTC: depois das 21h o UTC já é amanhã (01/12/2026).
+const diaLocal = (d = new Date()) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const fs = require("node:fs");
 const fsp = require("node:fs/promises");
 const path = require("node:path");
@@ -137,7 +140,7 @@ class Skills {
       "---",
       `comando: ${(comando || nome).replace(/\n/g, " ").trim()}`,
       `quando: ${(quando || nome).replace(/\n/g, " ").trim()}`,
-      `atualizado: ${new Date().toISOString().slice(0, 10)}`,
+      `atualizado: ${diaLocal()}`,
       "---",
       "",
       `# ${nome.trim()}`,

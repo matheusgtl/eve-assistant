@@ -206,6 +206,15 @@ servidor.listen(0, async () => {
   assert.strictEqual(recebidos[0].pedido.tools[0].type, "function");
   assert.ok(recebidos[0].pedido.stream, "tem de pedir streaming");
   assert.strictEqual(recebidos[0].pedido.messages[0].role, "system");
+  // 01/12/2026, 22:21: o Groq recusa max_tokens acima de 1.000 por minuto
+  // ("Limit 1000, Requested 1047"): a voz de conversa nunca passava.
+  for (const r of recebidos) assert.ok(r.pedido.max_tokens <= 900, `max_tokens ${r.pedido.max_tokens} estoura o teto de saída do Groq`);
+  // O que ela leu fica guardado para a trava das contas de cabeça.
+  const { entradaDoTurno } = require("../brains.js");
+  const lido = entradaDoTurno(b, 0);
+  assert.match(lido, /como está meu sistema\?/);
+  assert.match(lido, /system_status/, "a chamada e o resultado da ferramenta também foram lidos");
+  assert.strictEqual(entradaDoTurno(b, Date.now() + 1000), "", "o que foi lido antes do turno não conta");
 
   // A fala sai em pedaços, com a mesma regra do Gemini (nada picotado).
   assert.ok(ditos.length >= 2, `deveria falar em pedaços, falou em ${ditos.length}`);

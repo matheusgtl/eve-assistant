@@ -32,6 +32,9 @@
 
 "use strict";
 
+// Data local, não UTC: depois das 21h o UTC já é amanhã (01/12/2026).
+const diaLocal = (d = new Date()) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const fsp = require("node:fs/promises");
 const path = require("node:path");
 const { temSegredo } = require("./segredos.js");
@@ -604,7 +607,7 @@ class Navegador {
       ...[...jaVistas].map((k) => [k, notaPara(k)]),
       ...vistas.map((v) => [chaveDaTela(v.tela.url), notaPara(v.tela.url)]),
     ]);
-    const hoje = new Date().toISOString().slice(0, 10);
+    const hoje = diaLocal();
     const gravadas = [];
     for (const { tela, links } of vistas) {
       const leva = unicos(links.map((l) => chaveDaTela(l.href)))
@@ -663,7 +666,7 @@ class Navegador {
     const texto = [
       "---",
       `quando: ele perguntar do sistema ${sistema}${origem ? ` (${new URL(origem).host})` : ""}: telas, menus, campos, onde fica cada coisa`,
-      `atualizado: ${new Date().toISOString().slice(0, 10)}`,
+      `atualizado: ${diaLocal()}`,
       "tags: [sistema]",
       "---",
       "",

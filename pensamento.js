@@ -485,7 +485,7 @@ const RESPOSTAS = {
     if (!c.criarLembrete) return null;
     const pedido = pedidoDeLembrete(c.texto, new Date(c.agora));
     if (!pedido) return null;
-    const r = c.criarLembrete({ texto: pedido.texto, quando: pedido.quando });
+    const r = c.criarLembrete({ texto: pedido.texto, quando: pedido.quando, agora: c.agora });
     if (!r || !r.ok) return null; // erro: os agentes explicam
     c.feito?.({ lembrete: r.id, novo: !r.jaExistia });
     const oque = pedido.texto === "Lembrete" ? "" : `: ${naSegundaPessoa(pedido.texto[0].toLowerCase() + pedido.texto.slice(1))}`;

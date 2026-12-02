@@ -16,7 +16,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const readline = require("node:readline");
 
-const { createBrain, detectProvider, checkGemini, checkOpenAI, montarSystemPrompt, ORDEM_RESERVA, normalFrase, fioDe, PASSOS_TAREFA } = require("./brains.js");
+const { createBrain, detectProvider, checkGemini, checkOpenAI, montarSystemPrompt, ORDEM_RESERVA, normalFrase, fioDe, PASSOS_TAREFA, entradaDoTurno } = require("./brains.js");
 
 const {
   listarVozesEleven,
@@ -56,7 +56,7 @@ const { Conversas } = require("./conversas.js");
 const { Chats, TETO_ITENS } = require("./chats.js");
 const { Aprendizados, pareceCorrecao, gerarCerebro } = require("./aprendizados.js");
 const { gerarGlossario, gerarTravas } = require("./glossario.js");
-const { Honestidade } = require("./honestidade.js");
+const { Honestidade, contasDeCabeca } = require("./honestidade.js");
 const { Notion } = require("./notion.js");
 const { Navegador } = require("./navegador.js");
 const { AchaNota } = require("./achaNota.js");
@@ -1501,6 +1501,7 @@ async function turnoDoAgente(s, { userText, textoParaAgente, canal, ferramentasD
 
   let vazias = 0;
   let ultimaFalaTeveConteudo = false;
+  let marcaSegurada = ""; // "([" esperando o resto do link (falar, abaixo)
   s.honestidade = new Honestidade();
   let respostaDoTurno = "";
   const ditasNesteTurno = new Set();
@@ -1551,6 +1552,19 @@ async function turnoDoAgente(s, { userText, textoParaAgente, canal, ferramentasD
         // Última trava contra laço, venha de qual voz vier: a mesma frase não
         // sai duas vezes na mesma resposta (07/11, "Deixa eu ver o saldo
         // atual da conta" mais de vinte vezes).
+        // 01/12/2026, 21:37: as notícias chegaram com os links partidos —
+        // "pasta. ([" num pedaço e "ClicRDC](https://…))" no seguinte. O "(["
+        // não tem letra, caía como "resposta vazia" e a tela mostrou
+        // "ClicRDC](https://…))" quebrado. Marcação sozinha espera o pedaço
+        // seguinte em vez de sumir.
+        if (marcaSegurada) {
+          texto = marcaSegurada + texto;
+          marcaSegurada = "";
+        }
+        if (!temConteudo(texto) && /[[(*_`]/.test(texto)) {
+          marcaSegurada = texto;
+          return;
+        }
         const normal = normalFrase(texto);
         if (normal.length >= 12 && ditasNesteTurno.has(normal)) {
           log("frase repetida descartada:", JSON.stringify(String(texto).trim().slice(0, 60)));
@@ -1730,6 +1744,20 @@ async function turnoDoAgente(s, { userText, textoParaAgente, canal, ferramentasD
         erro: "disse que fez, mas a ferramenta tinha falhado (a trava corrigiu)",
         pedido: s.pergunta.texto,
       })
+      .then(() => atualizarIndiceAprendizados());
+  }
+
+  // CONTAS DE CABEÇA (01/12/2026, 22:27): valor em reais que não estava em
+  // nada que ela leu neste turno saiu da cabeça dela (honestidade.js).
+  const cabeca = contasDeCabeca(respostaDoTurno, entradaDoTurno(brain, s.pergunta.desde));
+  if (cabeca) {
+    log("honestidade: contas de cabeça:", cabeca);
+    anotar("eve", cabeca);
+    sendDaConversa("ev:message", { quem: "eve", texto: cabeca });
+    speak(cabeca);
+    if (!s.escolhas) s.escolhas = { opcoes: ["Confere com a calculadora", "Deixa assim"], tipo: "oferta" };
+    aprendizados
+      ?.registrarFalha({ ferramenta: "resposta", erro: "fez conta de dinheiro de cabeça (a trava apontou)", pedido: s.pergunta.texto })
       .then(() => atualizarIndiceAprendizados());
   }
 
@@ -2844,6 +2872,14 @@ app.whenReady().then(() => {
     // O histórico já existe em disco e é o que de fato foi dito. Deixar a
     // skill pedir para ela REDIGITAR a conversa daria um resumo do que ela
     // lembra, não a conversa.
+    // O pedido do turno que chamou a ferramenta (lancamentoSemFato, gastos.js).
+    // O anterior vai junto: "sim, foi isso" responde a uma pergunta dela.
+    pedido: () => {
+      const s = sessaoDoTurno();
+      let dele = [];
+      try { dele = (itensDe(s) || []).filter((i) => i.quem === "voce").slice(-2).map((i) => i.texto); } catch {}
+      return [...new Set([...dele, s?.pergunta?.texto || ""])].join("\n");
+    },
     conversa: {
       // A conversa do turno que pediu, não necessariamente a da tela.
       historico: () => itensDe(),

@@ -238,9 +238,12 @@ function naSegundaPessoa(texto) {
   return String(texto).replace(/\b(meu|minha|meus|minhas|eu|mim|comigo)\b/gi, (w) => troca[w.toLowerCase()]);
 }
 
-function formatar(quando) {
+// "hoje"/"amanhã" em relação a `agora`. Usava sempre o relógio real: o teste
+// do lembrete feito pelo pensamento (agora = 30/11) quebrou quando o dia virou
+// para 01/12/2026 ("30 de nov. às 14:05" em vez de "Hoje às 14:05").
+function formatar(quando, agora = Date.now()) {
   const d = new Date(quando);
-  const hoje = new Date();
+  const hoje = new Date(agora);
   const mesmoDia = d.toDateString() === hoje.toDateString();
   const hora = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
   if (mesmoDia) return `hoje às ${hora}`;
@@ -286,7 +289,7 @@ class Lembretes {
     }
   }
 
-  criar({ texto, quando }) {
+  criar({ texto, quando, agora }) {
     const data = quando instanceof Date ? quando : interpretarQuando(quando);
     if (!data) {
       return {
@@ -316,7 +319,7 @@ class Lembretes {
         jaExistia: true,
         id: jaExiste.id,
         texto: jaExiste.texto,
-        quando: formatar(jaExiste.quando),
+        quando: formatar(jaExiste.quando, agora),
         iso: jaExiste.quando,
       };
     }
@@ -332,7 +335,7 @@ class Lembretes {
     this.salvar();
     this.rearmar();
     this.log("lembrete criado:", item.id, item.texto, "→", formatar(item.quando));
-    return { ok: true, id: item.id, texto: item.texto, quando: formatar(item.quando), iso: item.quando };
+    return { ok: true, id: item.id, texto: item.texto, quando: formatar(item.quando, agora), iso: item.quando };
   }
 
   listar() {

@@ -16,6 +16,11 @@
 // para quebrar — a pasta é a verdade.
 
 const { FilaDoNotion } = require("./filaDoNotion.js");
+// 01/12/2026, 22:28: a nota gravada às 22h28 saiu com "atualizado:
+// 2026-12-02". toISOString dá a data em UTC, que em Londrina já é amanhã
+// depois das 21h. A data é a local, como em gastos.js.
+const diaLocal = (d = new Date()) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const fs = require("node:fs");
 const fsp = require("node:fs/promises");
 const os = require("node:os");
@@ -268,7 +273,7 @@ function juntarNotas(anterior, novo) {
   blocos.push(atual);
   const novas = blocos.reduce((n, b) => n + b.linhas.length, 0);
   if (!novas) return { texto: velho, novas: 0 };
-  const hoje = new Date().toISOString().slice(0, 10);
+  const hoje = diaLocal();
   const partes = [];
   for (const b of blocos) {
     if (!b.linhas.length) continue;
@@ -980,7 +985,7 @@ class Memoria {
     const texto = [
       "---",
       `quando: ${(quando || nome).replace(/\n/g, " ").trim()}`,
-      `atualizado: ${new Date().toISOString().slice(0, 10)}`,
+      `atualizado: ${diaLocal()}`,
       `tags: [${subpasta === "fatos" ? "fato" : "processo"}]`,
       "---",
       "",

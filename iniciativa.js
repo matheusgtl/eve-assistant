@@ -74,7 +74,9 @@ const FATO = {
     const h = new Date(f.agora).getHours();
     return (h >= 23 || h < 5) && f.idleS < 60;
   },
-  SAUDAR: (f) => !!(f.voltou || f.primeiroDoDia),
+  // 01/12/2026, 03:59: "Boa noite, Matheus! Bem-vindo de volta." De
+  // madrugada (0h às 5h) não é hora de dar boas-vindas: é a do DORMIR.
+  SAUDAR: (f) => !!(f.voltou || f.primeiroDoDia) && new Date(f.agora).getHours() >= 5,
   AVISAR: (f) => f.naBateria && Number.isFinite(f.bateria) && f.bateria <= 20,
   PAPO: (f) => f.semConversaH >= 8,
   AGENDA: (f) => !!f.compromisso && f.compromisso.faltaMin >= AGENDA_DE_MIN && f.compromisso.faltaMin <= AGENDA_ATE_MIN,

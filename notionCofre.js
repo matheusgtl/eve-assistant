@@ -21,6 +21,9 @@
 
 "use strict";
 
+// Data local, não UTC: depois das 21h o UTC já é amanhã (01/12/2026).
+const diaLocal = (d = new Date()) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const fs = require("node:fs");
 const fsp = require("node:fs/promises");
 const path = require("node:path");
@@ -99,7 +102,7 @@ async function copiarNotion({ notion, memoria, onDebug = () => {}, onProgresso =
   const basePorId = new Map(itens.filter((i) => i.tipo === "base").map((i) => [semHifen(i.id), i.titulo]));
   const tituloDaBase = (item) => (item.base ? basePorId.get(semHifen(item.base)) : undefined);
   const noMapa = [];
-  const hoje = new Date().toISOString().slice(0, 10);
+  const hoje = diaLocal();
   // O nome de cada nota, antes de copiar: a pasta precisa dos nomes das
   // páginas de dentro para ligar a elas. Nome do esquema 2 em diante fica.
   const notaPorId = new Map();

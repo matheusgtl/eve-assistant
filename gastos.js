@@ -67,6 +67,41 @@ function proximoDia(n, agora = new Date()) {
 }
 const ddmm = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
 
+// 01/12/2026, 22:25: ele contou o salário novo, o vale por dia trabalhado e
+// "desconto de 3 da taxa fixa mensal". Ela lançou três coisas que não
+// aconteceram: o salário como Entrada (nem tinha caído: o saldo da conta
+// pulou junto), "vale x 3 dias" de Alimentação (o 3 era o desconto, e vale
+// não sai da conta) e "3% do salário" (ele não disse %). A nota das finanças já mandava "lance o salário
+// só quando ele disser que caiu" — regra de prompt; aqui vira trava.
+// Mudança de renda, benefício ou desconto é dado FIXO, não lançamento.
+const CONTA_MUDANCA = /\bmud(?:ou|aram|ar[aá])\b|\bpass(?:ou|a|ar[aá]) a (?:ser|ganhar|receber)\b|\bagora (?:sou|ganho|recebo|vou receber)\b|\breajust|\bnovo sal[aá]rio\b|\bfui (?:efetivad|promovid|contratad)/i;
+// O que diz que o dinheiro de fato entrou, saiu ou está na conta.
+const CONTA_FATO = /\b(?:ca[ií]u|ca[ií]ram|caindo|receb\w*|entr(?:ou|aram)|deposit\w*|pagaram|pingou|creditad\w*|chegou|gastei|paguei|comprei|pago|transferi|pixei|mandei|lan[çc]a|anota|registra|t[áa] na conta|tenho)\b/i;
+const SALARIO = /sal[aá]rio|holerite|parcela do sal/i;
+// Categoria → o pedido precisa dizer que aconteceu. Conta a vencer (A pagar,
+// A receber) e Saldo não entram: "a fatura agora está em 401" é legítimo.
+function lancamentoSemFato({ categoria, descricao } = {}, pedido) {
+  const p = String(pedido || "").trim();
+  if (!p) return null; // sem o pedido (teste, chamada direta): nada a conferir
+  const cat = categoriaDe(categoria, semAcento(categoria) === semAcento(ENTRADA));
+  if (PREVISTO.has(cat) || semAcento(categoria) === "saldo") return null;
+  const entrada = semAcento(categoria) === semAcento(ENTRADA);
+  if (entrada && SALARIO.test(descricao || "") && !CONTA_FATO.test(p)) {
+    return (
+      "Ele não disse que o salário CAIU: o livro é do que já aconteceu. Não lance. " +
+      "Se ele contou um salário novo, é dado fixo: confirme com ele o valor, os dias em que cai e os descontos, " +
+      "e ofereça atualizar fatos/financas-do-matheus e Gastos/fixos.md. Conta só com calcular."
+    );
+  }
+  if (CONTA_MUDANCA.test(p) && !CONTA_FATO.test(p)) {
+    return (
+      "Ele contou uma MUDANÇA (renda, benefício, desconto), não um gasto ou entrada que aconteceu. Não lance. " +
+      "Diga o que entendeu, pergunte o que for ambíguo (ex.: um número sem R$ nem %) e ofereça atualizar a nota das finanças."
+    );
+  }
+  return null;
+}
+
 const SINONIMOS = {
   comida: "Alimentação", restaurante: "Alimentação", lanche: "Alimentação",
   ifood: "Alimentação", delivery: "Alimentação", alimentacao: "Alimentação",
@@ -857,4 +892,4 @@ function resumir(itens) {
   return { gastos, entradas, porCategoria, noCartao: emCartao, aPagar };
 }
 
-module.exports = { Gastos, CATEGORIAS, A_PAGAR, A_RECEBER, PASTA_GASTOS, valorDe, categoriaDe, dataDe, reais };
+module.exports = { Gastos, CATEGORIAS, A_PAGAR, A_RECEBER, PASTA_GASTOS, valorDe, categoriaDe, dataDe, reais, lancamentoSemFato, hoje };

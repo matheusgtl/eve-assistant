@@ -31,7 +31,7 @@ const HOME = os.homedir();
 
 // Mesma regra de nome de arquivo da memória: sem acento, sem espaço, legível.
 const { apelido: apelidoDeArquivo } = require("./memoria.js");
-const { Gastos, CATEGORIAS } = require("./gastos.js");
+const { Gastos, CATEGORIAS, lancamentoSemFato, hoje: hojeLocal } = require("./gastos.js");
 const { calcular: calcularConta } = require("./calculo.js");
 const { Confirmacoes } = require("./escolhas.js");
 
@@ -50,6 +50,9 @@ let ctx = {
   memoria: null,
   skills: null,
   conversa: null, // { historico(), pasta() } — para salvar_conversa
+  // O que ele pediu neste turno (main.js). Trava do livro de gastos: mudança
+  // de salário não é lançamento (lancamentoSemFato, 01/12/2026).
+  pedido: () => "",
   modelo: () => null,
   onDebug: () => {},
   // Arquivo que ela criou para ele (hoje, PDF). O app mostra um cartão no chat
@@ -1128,6 +1131,8 @@ const executors = {
   async registrar_gasto(args) {
     const livro = livroDeGastos();
     if (!livro) return { error: "o cofre da memória não está disponível" };
+    const semFato = lancamentoSemFato(args, ctx.pedido?.());
+    if (semFato) return { error: semFato };
     try {
       const r = await livro.registrar(args);
       return r.erro ? { error: r.erro } : r;
@@ -1257,7 +1262,8 @@ const executors = {
       if (!mensagens.length) return { error: "a conversa está vazia; não há o que salvar" };
 
       const agora = new Date();
-      const data = agora.toISOString().slice(0, 10);
+      // Data local: em UTC, depois das 21h já seria amanhã (01/12/2026).
+      const data = hojeLocal(agora);
       const base = titulo?.trim() ? `${data}-${apelidoDeArquivo(titulo)}` : `${data}-conversa`;
       const pasta = ctx.conversa.pasta();
       await fs.mkdir(pasta, { recursive: true });
