@@ -188,6 +188,48 @@ function frase(motor, f, { dono = "", lembretesHoje = 0 } = {}) {
 const DISPENSA = /^(para|pare|chega|shh|xiu)\b|\b(para de|pare de|agora n[aã]o|n[aã]o precisa|me deixa|n[aã]o enche|n[aã]o quero|sem (essas )?mensage|desliga isso|depois)\b/i;
 const AGRADECE = /\b(obrigad[oa]|valeu|brigad[oa]|boa ideia|verdade|vou sim|bem lembrado|tem raz[aã]o|ok|beleza|t[aá] bom)\b/i;
 
+// 01/12/2026, 23:09: o aviso de dormir saiu e, 4 s depois, numa conversa nova,
+// "quanto tenho na conta agora e quanto sobra no fim do mês?" contou como
+// "DORMIR +0.3". E o "depois" da DISPENSA pegaria "quanto sobra depois de
+// pagar a fatura?" como "não quero". Agora a fala só é resposta à iniciativa
+// quando é sobre ela: curta ("já vou", "tá"), do assunto (TEMA) ou com uma
+// palavra da mensagem. Fora disso, a janela continua aberta. A dispensa forte
+// ("para de me mandar isso") vale em qualquer frase.
+const DISPENSA_FORTE = /\b(para de|pare de|me deixa|n[aã]o enche|sem (essas )?mensage|desliga isso)\b|^(para|pare|chega|shh|xiu)[\s.!]*$/i;
+const RESPOSTA_CURTA = 4; // palavras
+const TEMA = {
+  PAUSA: /pausa|levant|[aá]gua|along|descans|interval|vista|caf[eé]/i,
+  DORMIR: /dorm|sono|cansad|deit|descans|cama|acordad|amanh[aã]|j[aá] vou/i,
+  SAUDAR: /\b(oi|ol[aá]|bom dia|boa tarde|boa noite|e a[ií]|tudo bem|voltei)\b/i,
+  AVISAR: /bateria|carreg|tomada/i,
+  PAPO: /\b(oi|tudo|bem|dia|hoje)\b/i,
+  AGENDA: /reuni|compromiss|evento|agenda|hor[aá]rio|lembr/i,
+  ESPACO: /disco|espa[cç]o|limp|apag|arquivo/i,
+  INTERNET: /internet|wi-?fi|rede|conex/i,
+  PESADO: /pesad|lent|cpu|fech|trav/i,
+  GASTOS: /gast|or[cç]amento|limite|dinheiro/i,
+  CHUVA: /chuv|guarda|tempo|clima/i,
+};
+const PALAVRA_VAZIA = new Set(["voce", "agora", "isso", "esta", "estou", "quando", "para", "mais", "muito", "aqui", "esse", "essa", "minha", "meu", "como", "quanto", "fazer", "matheus", "sexta", "feira"]);
+const raizes = (t) =>
+  new Set(
+    String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+      .split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !PALAVRA_VAZIA.has(w)).map((w) => w.slice(0, 5))
+  );
+/// A fala dele é sobre a iniciativa pendente?
+function sobreAIniciativa(texto, p) {
+  if (p.motor === "PERGUNTAR") return true; // qualquer fala é a resposta à pergunta dela (perguntas.js lê)
+  const t = String(texto || "").trim();
+  if (t.split(/\s+/).filter(Boolean).length <= RESPOSTA_CURTA) return true;
+  if (TEMA[p.motor]?.test(t)) return true;
+  const dela = raizes(p.texto);
+  return [...raizes(t)].some((r) => dela.has(r));
+}
+// Cumprimento e aviso não pedem resposta: ignorar não é não gostar (01/12/2026,
+// 04:09 e 19:35, "Bem-vindo de volta" sem resposta tirou 0,1 duas vezes).
+// Sugestão e pergunta (PAUSA, DORMIR, PAPO, PERGUNTAR) pedem: ignorar pesa -0,1.
+const SO_AVISO = new Set(["SAUDAR", "AVISAR", "AGENDA", "ESPACO", "INTERNET", "PESADO", "GASTOS", "CHUVA"]);
+
 class Iniciativa {
   constructor(salvo = {}) {
     this.acumulo = {};
@@ -258,7 +300,7 @@ class Iniciativa {
     this.acumulo[melhor] = 0;
     if (melhor === "AGENDA") this.avisados = [...this.avisados, f.compromisso.id].slice(-AVISADOS_MAX);
     if (melhor === "PERGUNTAR") this.perguntadas[f.pergunta.id] = { em: agora };
-    this.pendente = { motor: melhor, em: agora, contexto: { ...canais }, tema: melhor === "PERGUNTAR" ? f.pergunta.id : null };
+    this.pendente = { motor: melhor, em: agora, contexto: { ...canais }, tema: melhor === "PERGUNTAR" ? f.pergunta.id : null, texto };
     return { motor: melhor, texto };
   }
 
@@ -267,8 +309,10 @@ class Iniciativa {
     this.expirar(agora);
     if (!this.pendente) return null;
     const t = String(texto || "").trim();
-    const recompensa = DISPENSA.test(t) ? -1 : AGRADECE.test(t) ? 1 : 0.3;
     const p = this.pendente;
+    const forte = DISPENSA_FORTE.test(t);
+    if (!forte && !sobreAIniciativa(t, p)) return null; // outro assunto: a janela segue aberta
+    const recompensa = forte || DISPENSA.test(t) ? -1 : AGRADECE.test(t) ? 1 : 0.3;
     this.pendente = null;
     // Pergunta dela que ele dispensou: não insiste nela.
     if (p.tema && recompensa < 0) this.perguntadas[p.tema] = { ...this.perguntadas[p.tema], pulada: true };
@@ -299,7 +343,7 @@ class Iniciativa {
     if (this.pendente && agora - this.pendente.em > JANELA_RESPOSTA) {
       const p = this.pendente;
       this.pendente = null;
-      this.ignorada = { motor: p.motor, recompensa: -0.1, contexto: p.contexto };
+      this.ignorada = { motor: p.motor, recompensa: SO_AVISO.has(p.motor) ? 0 : -0.1, contexto: p.contexto };
     }
   }
 }
@@ -348,7 +392,7 @@ class Mente {
     if (ignorada) {
       this.iniciativa.ignorada = null;
       this.evento({ tipo: "ignorada", motor: ignorada.motor, recompensa: ignorada.recompensa }, agora);
-      this.aprender(ignorada, agora);
+      if (ignorada.recompensa) this.aprender(ignorada, agora); // aviso ignorado: nada a aprender
     }
     if (decisao) this.evento({ tipo: "iniciativa", motor: decisao.motor, texto: decisao.texto, canais: ativos(this.canais) }, agora);
     return decisao;

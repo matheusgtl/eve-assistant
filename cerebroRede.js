@@ -47,6 +47,8 @@ function linhaDoEvento(e) {
     case "notificacao":
       return `- ${h} — você abriu a notificação (${rotulo(e.motor)}) → aprendeu ${sinal(e.recompensa)}`;
     case "ignorada":
+      // Aviso ou cumprimento sem resposta não ensina nada (iniciativa.js, SO_AVISO).
+      if (!e.recompensa) return `- ${h} — a iniciativa (${rotulo(e.motor)}) ficou sem resposta → era só aviso, nada a aprender`;
       return `- ${h} — a iniciativa (${rotulo(e.motor)}) ficou sem resposta → aprendeu ${sinal(e.recompensa)}`;
     case "cresceu":
       return `- ${h} — **a rede cresceu**: nasceu [[${nomeDaAssembleia(e.assembleia)}]] (${e.antes} → ${e.neuronios} neurônios)`;

@@ -480,6 +480,50 @@ teste("respostas: dispensa, agradecimento e resposta comum", () => {
   assert.strictEqual(ini3.ignorada.recompensa, -0.1);
 });
 
+// 01/12/2026, 23:09: o aviso de dormir saiu e, 4 s depois, numa conversa
+// nova, "quanto tenho na conta agora e quanto sobra no fim do mês?" virou
+// "DORMIR +0.3". Pergunta sem relação com a iniciativa não é resposta a ela.
+teste("respostas: só conta o que é sobre a iniciativa", () => {
+  const ini = new Iniciativa();
+  decidir(ini, fatosPausa());
+  assert.strictEqual(ini.resposta("quanto tenho na conta agora e quanto sobra no fim do mês?", hora(15, 1)), null);
+  // A janela continua aberta para a resposta de verdade.
+  assert.strictEqual(ini.resposta("boa, vou levantar e beber uma água agora mesmo", hora(15, 2)).recompensa, 0.3);
+
+  // Resposta curta é resposta ("já vou", "tá").
+  const ini2 = new Iniciativa();
+  decidir(ini2, fatosPausa());
+  assert.strictEqual(ini2.resposta("já vou", hora(15, 1)).recompensa, 0.3);
+
+  // Pelo assunto, sem repetir palavra da mensagem: "dormir" responde a "Vai descansar?".
+  const ini3 = new Iniciativa();
+  decidir(ini3, fatosPausa({ agora: hora(23, 30) }), {}, "DORMIR");
+  assert.strictEqual(ini3.resposta("vou dormir daqui a pouco, só terminando uma coisa aqui", hora(23, 31)).recompensa, 0.3);
+
+  // "depois" no meio de uma pergunta qualquer não é dispensa.
+  const ini4 = new Iniciativa();
+  decidir(ini4, fatosPausa());
+  assert.strictEqual(ini4.resposta("quanto sobra depois de pagar a fatura do cartão?", hora(15, 1)), null);
+  // Mas "para de me mandar isso" é dispensa mesmo dentro de outra frase.
+  assert.strictEqual(ini4.resposta("para de me mandar isso e me fala o saldo", hora(15, 2)).recompensa, -1);
+
+  // A pergunta dela (PERGUNTAR) continua aceitando qualquer resposta: "Londrina".
+});
+
+// Cumprimento e aviso não pedem resposta: ignorar não é não gostar. Antes,
+// cada "Bem-vindo de volta" sem resposta tirava 0,1 (01/12/2026, 04:09 e 19:35).
+teste("ignorada: cumprimento e aviso sem resposta não ensinam nada", () => {
+  const ini = new Iniciativa();
+  assert.ok(decidir(ini, fatosPausa({ agora: hora(15), voltou: {} }), {}, "SAUDAR"));
+  assert.strictEqual(ini.resposta("valeu", hora(15, 30)), null);
+  assert.strictEqual(ini.ignorada.recompensa, 0);
+  // A sugestão de pausa ignorada continua pesando um pouco.
+  const ini2 = new Iniciativa();
+  decidir(ini2, fatosPausa());
+  ini2.resposta("x", hora(15, 30));
+  assert.strictEqual(ini2.ignorada.recompensa, -0.1);
+});
+
 teste("frases: dono, lembretes e saudação pela hora", () => {
   const f = fatosPausa({ agora: hora(9), primeiroDoDia: true });
   assert.match(frase("SAUDAR", f, { dono: "Matheus", lembretesHoje: 2 }), /^Bom dia, Matheus!.*2 lembretes/);
