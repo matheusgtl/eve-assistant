@@ -196,6 +196,9 @@ function papeisZerados() {
   for (const p of PAPEIS_DE_TOKEN) out[p] = { pedidos: 0, tokens: 0, estimado: false };
   out.voz = { falas: 0, caracteres: 0 };
   out.local = { respostas: 0 };
+  // O roteador (roteador.js) é a rede dela: decide sem gastar token, então
+  // conta decisões, não tokens.
+  out.roteador = { leve: 0, forte: 0 };
   return out;
 }
 
@@ -300,6 +303,13 @@ class Agentes {
   /// A rede de linguagem respondeu sozinha: uma pergunta que não gastou token.
   registrarLocal() {
     this.somarPapel("local", { respostas: 1 });
+    this.salvar();
+  }
+
+  /// O roteador decidiu o nível de um pedido ("leve" ou "forte").
+  registrarRota(forca) {
+    if (forca !== "leve" && forca !== "forte") return;
+    this.somarPapel("roteador", { [forca]: 1 });
     this.salvar();
   }
 

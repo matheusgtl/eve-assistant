@@ -61,6 +61,7 @@ const { Notion } = require("./notion.js");
 const { Navegador } = require("./navegador.js");
 const { AchaNota } = require("./achaNota.js");
 const seletorDeFerramentas = require("./seletor.js");
+const roteadorDeNivel = require("./roteador.js");
 const notionCofre = require("./notionCofre.js");
 const web = require("./web.js");
 
@@ -111,6 +112,8 @@ const PADROES = {
   openrouterKey: "",
   groqModel: "",
   nvidiaModel: "",
+  // Nível de inteligência (roteador.js): leve, equilibrado (a rede escolhe) ou máximo.
+  nivelInteligencia: "equilibrado",
   mistralModel: "",
   // Chave e modelo do Gemini guardados à parte: a pesquisa na web usa o
   // grounding do Google e continua precisando deles mesmo se o cérebro mudar.
@@ -391,6 +394,7 @@ function configPublica() {
     tts: cfg.tts,
     mudo: !!cfg.mudo,
     claro: !!cfg.claro,
+    nivelInteligencia: roteadorDeNivel.nivelValido(cfg.nivelInteligencia),
     temChave: !!cfg.apiKey,
     temEleven: !!cfg.elevenKey,
     // Só o fato de existir: a chave em si nunca desce para a interface.
@@ -1481,6 +1485,7 @@ async function turnoDoAgente(s, { userText, textoParaAgente, canal, ferramentasD
   }
   s.escolhaDeFerramentas = escolhaDeFerramentas;
   s.pediuMaisFerramentas = false;
+  s.bateuNoLimite = false;
 
   // MODO TAREFA: skill pelo "/", "lê tudo", "de uma vez", "não precisa
   // parar"... e o "Continua" de um pedido assim. Os freios estão no brains.js.
@@ -1488,6 +1493,27 @@ async function turnoDoAgente(s, { userText, textoParaAgente, canal, ferramentasD
   const tarefaLonga = viaSkill || seletorDeFerramentas.TAREFA_LONGA.test(userText) || (continuacao && !!s.modoTarefa);
   s.modoTarefa = tarefaLonga;
   if (tarefaLonga) log(`modo tarefa: até ${PASSOS_TAREFA} passos, sem parar para pedir "Continua"`);
+
+  // O ROTEADOR (roteador.js, 07/12/2026): a rede dela decide se o pedido é
+  // leve (modelo rápido) ou forte (o maior do provedor de ação). Só muda o
+  // modelo de quem age; a regra das duas vozes continua.
+  let rota = { forca: "leve", motivo: "sem roteador" };
+  try {
+    if (roteador) {
+      rota = roteador.decidir(userText, {
+        nivel: loadConfig().nivelInteligencia,
+        anterior: s.forcaAnterior || null,
+        tarefaLonga,
+        anexo: !!anexo,
+        esperandoResposta: respondendoEla,
+      });
+    }
+  } catch (err) {
+    log("roteador: falhou, vai no leve:", err.message);
+  }
+  s.forcaAnterior = rota.forca;
+  log(`roteador: ${rota.forca} (${rota.motivo})`);
+  agentes?.registrarRota(rota.forca);
   log(
     escolhaDeFerramentas.nomes
       ? `ferramentas: ${escolhaDeFerramentas.nomes.length} de ${ferramentas.toolDefinitions.length} (${escolhaDeFerramentas.motivo})`
@@ -1606,6 +1632,7 @@ async function turnoDoAgente(s, { userText, textoParaAgente, canal, ferramentasD
       anexo,
       ferramentas: escolhaDeFerramentas.nomes,
       passos: tarefaLonga ? PASSOS_TAREFA : undefined,
+      forca: rota.forca,
       // A escolha errou para menos: ela pediu as outras. Vira aprendizado.
       onMaisFerramentas: (motivo) => {
         s.pediuMaisFerramentas = true;
@@ -1618,6 +1645,7 @@ async function turnoDoAgente(s, { userText, textoParaAgente, canal, ferramentasD
       // Continua (ou as opções dela). Travou: outro caminho. Travou de novo:
       // a tarefa acabou, sem botão nenhum para não voltar à mesma parede.
       onLimite: (info = {}) => {
+        s.bateuNoLimite = true;
         s.honestidade.noLimite(); // "li tudo" depois de parar no meio é corrigido (honestidade.js)
         if (info.final) {
           fimDaTarefa = true;
@@ -1789,6 +1817,16 @@ async function turnoDoAgente(s, { userText, textoParaAgente, canal, ferramentasD
     }
   } catch (err) {
     log("ferramentas: o seletor não conseguiu aprender:", err.message);
+  }
+  // O que o pedido exigiu de fato ensina o roteador.
+  try {
+    const aprendeu = roteador?.aprender(userText, { ferramentas: ferramentasDoTurno, limite: !!s.bateuNoLimite });
+    if (aprendeu) {
+      log(`roteador: aprendeu "${aprendeu}" com este pedido`);
+      salvarRoteadorDepois();
+    }
+  } catch (err) {
+    log("roteador: não conseguiu aprender:", err.message);
   }
   // O que o agente fez ensina a rede de linguagem (ver aposAgente).
   try {
@@ -2290,6 +2328,31 @@ async function treinarBuscaDeNotas(motivo) {
 function treinarBuscaDepois(motivo) {
   clearTimeout(treinoDeBuscaDepois);
   treinoDeBuscaDepois = setTimeout(() => treinarBuscaDeNotas(motivo), 60_000);
+}
+
+// A rede que decide o nível de cada pedido (roteador.js).
+let roteador = null;
+let salvarRoteadorTimer = null;
+const roteadorPath = () => path.join(app.getPath("userData"), "roteador.json");
+
+function iniciarRoteador() {
+  const t0 = Date.now();
+  roteador = roteadorDeNivel.carregar(roteadorPath(), { log: (m) => log("roteador:", m) });
+  log(`roteador: rede pronta com ${roteador.exemplos.length} exemplo(s) dele (${Date.now() - t0} ms)`);
+}
+
+function salvarRoteadorDepois() {
+  clearTimeout(salvarRoteadorTimer);
+  salvarRoteadorTimer = setTimeout(() => {
+    if (!roteador) return;
+    try {
+      const tmp = roteadorPath() + ".tmp";
+      fs.writeFileSync(tmp, JSON.stringify(roteador.salvar()));
+      fs.renameSync(tmp, roteadorPath());
+    } catch (err) {
+      log("roteador: não consegui salvar:", err.message);
+    }
+  }, 30_000);
 }
 
 // A rede que escolhe as ferramentas de cada pedido (seletor.js).
@@ -2801,6 +2864,7 @@ app.whenReady().then(() => {
   iniciarMente();
   iniciarPensamento();
   iniciarSeletor();
+  iniciarRoteador();
   // Depois que o cofre e a janela estão prontos, sem disputar a abertura.
   setTimeout(copiarNotionSeVelho, 20_000);
   iniciarMemoria();
@@ -3179,12 +3243,13 @@ ipcMain.handle("ev:set-config", (_e, mudancas = {}) => {
   const permitidos = [
     "nome", "pronuncia", "dono", "estilo", "proativa",
     "tema", "modoMic", "pausaFala", "notificacoes", "voice", "rate", "pitch",
-    "mudo", "claro", "iniciativa", "segundoPlano", "abrirNoLogin",
+    "mudo", "claro", "iniciativa", "segundoPlano", "abrirNoLogin", "nivelInteligencia",
   ];
   for (const campo of permitidos) {
     if (mudancas[campo] === undefined) continue;
     cfg[campo] = mudancas[campo];
   }
+  if (mudancas.nivelInteligencia !== undefined) cfg.nivelInteligencia = roteadorDeNivel.nivelValido(mudancas.nivelInteligencia);
   if (mudancas.modoMic && mudancas.modoMic !== "aberto") micAberto = false;
   if (mudancas.abrirNoLogin !== undefined) definirAbrirNoLogin(!!mudancas.abrirNoLogin);
   if (mudancas.iniciativa !== undefined || mudancas.segundoPlano !== undefined) setImmediate(atualizarBandeja);

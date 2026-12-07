@@ -113,6 +113,23 @@ const SEMENTES = [
   ["anota no cérebro o que conversamos", []],
   ["me fala sobre você", []],
   ["quanto ganha um trainee", ["web"]],
+  // 07/12/2026: mais sementes escritas à mão, uma ou duas por família, nos
+  // jeitos de pedir que ainda faltavam.
+  ["transcreve esse vídeo do instagram", ["web", "arquivos"]],
+  ["baixa o arquivo desse link", ["web", "arquivos"]],
+  ["fecha os aplicativos que eu não estou usando", ["mac"]],
+  ["muda o papel de parede", ["mac"]],
+  ["qual a previsão do tempo para amanhã", ["web"]],
+  ["quem ganhou o jogo ontem", ["web"]],
+  ["muda a reunião de amanhã para as 16h", ["agenda"]],
+  ["tenho algum compromisso na sexta", ["agenda"]],
+  ["recebi meu salário de 3 mil", ["gastos"]],
+  ["quanto gastei com mercado esse mês", ["gastos"]],
+  ["divide 1250 por 7", ["calculo"]],
+  ["responde a mensagem da maria no whatsapp", ["mensagens"]],
+  ["lista minhas skills", ["skills"]],
+  ["me conta uma curiosidade", []],
+  ["me ajuda a escrever um texto para o linkedin", []],
 ];
 
 // Palavras que não deixam dúvida. Valem como um voto ao lado da rede: com

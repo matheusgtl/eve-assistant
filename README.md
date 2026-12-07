@@ -118,6 +118,7 @@ Embaixo dos provedores, uma tabelinha responde outra pergunta: **quem gasta o qu
 | **reserva** | tokens da voz de reserva; a linha só aparece depois que ela trabalhou |
 | **voz** | caracteres sintetizados pela ElevenLabs, que é a unidade da cota mensal dela; a voz do macOS é de graça e não entra |
 | **rede dela** | respostas da rede de linguagem, que não gastam token nenhum |
+| **roteador** | quantos pedidos a rede mandou ao modelo rápido (leve) e ao forte; decide sem token |
 
 O papel vem de `comPapel` no `CerebroDeDuasVozes` (brains.js): cada voz devolve o uso marcado com o seu. Pedido que deu erro não entra no histórico (não gastou cota); no provedor ele continua aparecendo como erro. O "hoje" zera com o dia, o total e o "desde" atravessam os dias, no mesmo `agentes.json` de antes. Ficou de fora, de propósito, o custo em dólar: os provedores dele são gratuitos, e um preço hipotético no painel seria um número que não acontece.
 
@@ -593,6 +594,24 @@ Desde 26/11 toda fala passa primeiro pela **rede de linguagem dela** (`pensament
 - **Aprendendo o que não é dela.** Se ela achava que era dela e o agente precisou de outra ferramenta, a frase vira exemplo de "outro".
 - **Com você.** "Não era isso" até 2 min depois de uma resposta local manda a pergunta original para os agentes, sobe o limiar daquela intenção em 8 pontos e guarda a frase como "outro". Cada resposta local que você não corrige desce o limiar 1 ponto (mínimo 55%, era 60%).
 - **Crescendo.** Na partida ela treina com as frases de partida mais tudo que aprendeu (`linguagem.json`, até 1.500); se não consegue separar os exemplos (acerto abaixo de 97%), ganha 8 neurônios ocultos, até 96. Intenção nova é um neurônio de saída novo.
+
+### O roteador: leve ou forte (07/12/2026)
+
+Do mesmo reel do "Jarvis": "um modelo decide se é uma tarefa mais simples ou mais complexa e roteia para um modelo de raciocínio", com um **nível de inteligência** leve, equilibrado ou máximo. Aqui quem decide é uma rede dela (`roteador.js`, os mesmos traços da rede de linguagem, uma sigmoide na saída), sem internet e sem token.
+
+| Nível (⌘, › Cérebro) | O que faz |
+| --- | --- |
+| **Leve** | sempre o modelo rápido (na NVIDIA, `nemotron-3.5-lightning-30b-a3b`) |
+| **Equilibrado** (padrão) | a rede decide a cada pedido |
+| **Máximo** | sempre o forte (`nemotron-3-ultra-550b-a55b`), mais lento: 0,9 a 6 s com ferramenta, medido em 27/10 |
+
+No equilibrado, antes da rede, o que não deixa dúvida: "pensa melhor", "capricha", "com calma" → forte; modo tarefa, anexo e pedido com mais de 40 palavras → forte; "continua" e "sim" herdam o nível do pedido anterior. Depois, a rede (forte a partir de 60%: na dúvida, o rápido) e palavras de trabalho pesado ("analisa", "compara", "planeja", "passo a passo", "relatório"…), que só acrescentam força.
+
+**O que muda é só o modelo de quem age, e só naquele pedido.** A regra das duas vozes continua: a nvidia decide e age, o groq/qwen só conversa, e a conversa não troca de modelo. Provedor sem `modeloForte` em `PROVEDORES` (brains.js) ignora a decisão. Se o forte não existir na conta (404), o mesmo pedido segue no rápido e **nada é gravado**: o `nvidiaModel` salvo continua o de sempre. O raciocínio continua desligado (`enable_thinking: false`) nos dois, porque para voz pensar é latência.
+
+**Como ela aprende.** Começa com 70 frases escritas à mão em 07/12/2026 (40 leves, 30 fortes) e aprende com cada pedido: usou 4 ou mais ferramentas ou bateu no limite de passos → forte; usou no máximo uma, com até 20 palavras → leve; o meio-termo não ensina nada, nem "continua" nem "pensa melhor". Os exemplos dele ficam em `roteador.json` (até 800; contam o dobro das sementes). O log mostra `roteador: forte (rede 83%)`, e o painel de agentes conta as decisões. `test/roteador.test.js` confere os níveis, as sementes, frases novas dos dois lados, o aprendizado e, contra uma NVIDIA falsa, que o modelo forte vai só no pedido forte e volta.
+
+No mesmo dia, as redes que já existiam ganharam sementes escritas à mão: na de linguagem, mais jeitos de perguntar cada intenção e 24 frases que **parecem** dela e não são ("que horas são em Nova York", "a bateria do iPhone tá boa", "valeu, agora abre o Spotify"); no seletor, 15 pedidos nos jeitos que ainda faltavam.
 
 ### A rede escolhe as ferramentas de cada pedido
 

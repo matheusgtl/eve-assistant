@@ -233,11 +233,16 @@ fs.rmSync(arquivo, { force: true });
   h.registrarFala(42);
   h.registrarFala(0); // nada sintetizado, nada contado
   h.registrarLocal();
+  h.registrarRota("forte");
+  h.registrarRota("leve");
+  h.registrarRota("leve");
+  h.registrarRota("talvez"); // rota estranha não conta
   let hist = h.resumo(["nvidia"]).historico;
   assert.deepStrictEqual(hist.hoje.acao, { pedidos: 2, tokens: 3650, estimado: false }, "ação soma os dois pedidos; o erro fica fora");
   assert.deepStrictEqual(hist.hoje.conversa, { pedidos: 1, tokens: 960, estimado: true }, "estimado fica marcado");
   assert.deepStrictEqual(hist.hoje.voz, { falas: 1, caracteres: 42 });
   assert.deepStrictEqual(hist.hoje.local, { respostas: 1 });
+  assert.deepStrictEqual(hist.hoje.roteador, { leve: 2, forte: 1 }, "o roteador conta decisões, não tokens");
   assert.deepStrictEqual(hist.total, hist.hoje, "no primeiro dia, o total é o dia");
   assert.strictEqual(
     h.resumo([]).linhas.find((l) => l.provedor === "nvidia").erros, 1,

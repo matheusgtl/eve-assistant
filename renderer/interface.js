@@ -1321,6 +1321,7 @@ function salvarLocal(mudancas) {
 })();
 
 grupo("cfgEstilo", "estilo");
+grupo("cfgNivel", "nivelInteligencia");
 grupo("cfgModoMic", "modoMic");
 grupo("cfgTema", "tema");
 grupo("cfgEsfera", null, (v) => salvarLocal({ esferaTamanho: v }));
@@ -1395,6 +1396,7 @@ function preencherConfig() {
   document.getElementById("vPausa").textContent = (c.pausaFala ?? 2.5) + "s";
 
   marcar("cfgEstilo", c.estilo || "doce");
+  marcar("cfgNivel", c.nivelInteligencia || "equilibrado");
   marcar("cfgModoMic", c.modoMic || "toque");
   marcar("cfgTema", c.tema || "holografico");
   marcar("cfgEsfera", c.esferaTamanho || "media");
@@ -1860,6 +1862,7 @@ const PAPEIS_HISTORICO = [
   ["reserva", "reserva", "conversa quando a voz principal secou"],
   ["voz", "voz", "caracteres sintetizados pela ElevenLabs (a cota dela é por mês)"],
   ["local", "rede dela", "respostas da rede de linguagem, sem token nenhum"],
+  ["roteador", "roteador", "pedidos que a rede mandou ao modelo rápido (leve) e ao forte; sem token nenhum"],
 ];
 
 /// "2026-12-06" → "06/12".
@@ -1869,6 +1872,7 @@ function valorDoPapel(chave, p) {
   if (!p) return "—";
   if (chave === "voz") return p.falas ? `${curto(p.caracteres)} car` : "—";
   if (chave === "local") return p.respostas ? `${p.respostas}×` : "—";
+  if (chave === "roteador") return p.leve || p.forte ? `${p.leve} leve · ${p.forte} forte` : "—";
   return p.pedidos ? `${p.estimado ? "≈" : ""}${curto(p.tokens)} tk` : "—";
 }
 

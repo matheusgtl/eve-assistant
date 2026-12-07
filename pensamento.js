@@ -86,18 +86,22 @@ const SEMENTES = {
     "oi", "ola", "oi sexta", "ola sexta-feira", "bom dia", "boa tarde", "boa noite", "e ai", "eai sexta", "ei",
     "opa", "salve", "fala sexta", "oi tudo certo", "bom dia sexta", "boa tarde sexta", "oie", "hey", "alo",
     "oi oi", "fala ai", "ola tudo bem por ai", "e ai beleza", "beleza", "oi beleza", "fala beleza",
+    "bom dia sexta-feira", "boa noite sexta", "oi sexta tudo bem", "fala comigo", "ei sexta", "opa tudo certo",
   ],
   agradecimento: [
     "obrigado", "obrigada", "valeu", "brigado", "muito obrigado", "obrigado sexta", "valeu demais", "agradeco",
     "obrigadao", "valeu sexta", "brigadao", "obrigado pela ajuda", "valeu pela ajuda", "show obrigado", "perfeito obrigado",
+    "obrigado de verdade", "valeu mesmo", "muito obrigada", "ficou otimo obrigado", "valeu ficou otimo", "obrigado por isso",
   ],
   despedida: [
     "tchau", "ate mais", "ate logo", "ate amanha", "vou dormir", "falou", "fui", "tchau sexta", "ate depois",
     "boa noite vou dormir", "vou sair", "depois a gente se fala", "ate ja", "vou nessa",
+    "tchau tchau", "ate a proxima", "vou desligar", "ate mais tarde", "boa noite ate amanha", "to indo",
   ],
   como_esta: [
     "como voce esta", "tudo bem", "como vai", "como voce ta", "tudo bom", "ta bem", "como esta se sentindo",
     "como voce esta hoje", "tudo bem com voce", "e voce como esta", "como vai voce", "beleza com voce", "tudo certo com voce",
+    "como voce ta hoje", "ta tudo bem com voce", "como andam as coisas", "como se sente", "voce esta bem",
   ],
   rede: [
     "o que voce esta sentindo", "o que voce aprendeu", "como esta sua rede neural", "quantos neuronios voce tem",
@@ -107,28 +111,34 @@ const SEMENTES = {
   hora: [
     "que horas sao", "que hora e agora", "me diz a hora", "horas", "sabe que horas sao", "qual a hora",
     "que horas sao agora", "hora certa", "me fala as horas", "ja e que horas",
+    "me fala que horas sao", "que horas tem ai", "quantas horas sao", "sabe me dizer as horas", "hora atual",
   ],
   data: [
     "que dia e hoje", "qual a data de hoje", "hoje e que dia", "que dia da semana e hoje", "em que dia estamos",
     "qual o dia de hoje", "data de hoje", "estamos em que mes", "hoje e dia quanto", "que dia e",
+    "qual e a data", "que dia e amanha", "hoje e segunda", "em que dia do mes estamos", "dia de hoje",
   ],
   bateria: [
     "como esta a bateria", "quanto de bateria", "bateria", "quanto tem de bateria", "a bateria ta boa",
     "quanto de bateria tem", "nivel da bateria", "como ta a bateria do mac", "ta carregando", "a bateria esta acabando",
+    "quanto falta de bateria", "a bateria ta carregando", "bateria do notebook", "quantos por cento de bateria",
   ],
   sistema: [
     "como esta meu computador", "como ta o mac", "uso de cpu", "quanto de memoria esta usando", "o computador ta pesado",
     "status do sistema", "como esta o sistema", "o mac ta lento", "quanto de ram", "uso da cpu agora",
     "como esta o desempenho", "quanto de disco livre", "espaco em disco",
+    "o mac ta travando", "quanto de memoria livre", "como ta a cpu", "uso de memoria", "o computador esta esquentando",
   ],
   lembretes: [
     "quais sao meus lembretes", "tenho algum lembrete", "lista meus lembretes", "o que eu tenho pra lembrar",
     "meus lembretes", "quais lembretes tenho", "tem lembrete pendente", "mostra os lembretes", "lembretes pendentes",
+    "tenho lembretes para hoje", "o que eu pedi pra voce lembrar", "quais lembretes estao ativos", "lista os lembretes",
   ],
   agenda: [
     "o que eu tenho hoje na agenda", "meus compromissos", "tenho reuniao hoje", "o que tem no calendario",
     "minha agenda", "o que tenho essa semana", "tenho algum evento", "compromissos de hoje", "o que tem na agenda",
     "minha agenda da semana",
+    "o que tenho amanha", "tenho compromisso hoje", "como esta minha agenda", "eventos de amanha", "tenho reuniao amanha",
   ],
   silenciar: [
     "fica muda", "para de falar em voz alta", "silencia a voz", "modo silencioso", "nao fala so escreve",
@@ -158,6 +168,7 @@ const SEMENTES = {
     "o que voce consegue fazer", "o que voce sabe fazer", "quais sao suas funcoes", "como voce pode me ajudar",
     "o que voce faz", "no que voce pode me ajudar", "quais suas habilidades", "me fala o que voce consegue fazer",
     "o que da pra fazer com voce", "para que voce serve",
+    "quais sao suas ferramentas", "o que mais voce faz", "me mostra o que voce sabe fazer", "voce consegue fazer o que",
   ],
   conversas: [
     "quais foram nossas ultimas conversas", "sobre o que a gente conversou", "lista nossas conversas",
@@ -196,6 +207,17 @@ const SEMENTES = {
     "quanto custa uma bateria nova", "que horas abre o mercado", "qual o melhor horario para dormir",
     "como voce funciona", "quem te criou", "faz uma lista de compras", "me da uma ideia",
     "o que voce faria no meu lugar", "termina o texto", "termina de escrever o email", "faz o que eu pedi",
+    // 07/12/2026: mais do que NÃO é dela, escrito à mão. Cada uma parece
+    // com uma intenção local, mas pede outra coisa (outro lugar, outro dado,
+    // uma ação): é o que segura a rede de responder o que não sabe.
+    "que horas sao em nova york", "que dia cai o natal", "quantos dias faltam para o carnaval",
+    "a bateria do iphone ta boa", "quanto custa trocar a bateria", "como economizar bateria",
+    "por que o mac esquenta", "limpa a memoria do mac", "fecha os apps que estao pesando",
+    "cria um lembrete no iphone", "muda minha reuniao para amanha", "cancela a reuniao de hoje",
+    "como esta o transito", "como esta o tempo la fora", "como esta o dolar",
+    "o que voce acha disso", "me explica como voce funciona por dentro", "quantos neuronios tem o cerebro humano",
+    "obrigado manda pro joao", "valeu agora abre o spotify", "bom dia me fala as noticias",
+    "tchau e desliga o mac", "como faco para dormir melhor", "qual o melhor horario para estudar",
   ],
 };
 

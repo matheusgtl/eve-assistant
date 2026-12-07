@@ -1863,6 +1863,10 @@ const PROVEDORES = {
     // conversa, quer dar um título?") sem nunca fazer. Numa assistente que
     // age, isso é pior do que ser lenta.
     modelo: "nvidia/nemotron-3.5-lightning-30b-a3b",
+    // O nível "forte" do roteador (roteador.js, 07/12/2026): o maior da
+    // NVIDIA, que mediu 906–5.994 ms com ferramenta. Só para o pedido que a
+    // rede dela (ou ele, no nível máximo) julgou complexo.
+    modeloForte: "nvidia/nemotron-3-ultra-550b-a55b",
     chaveEm: "https://build.nvidia.com",
     // O nemotron é um modelo de raciocínio: por padrão ele "pensa" antes de
     // responder, e manda esse pensamento em `reasoning_content`. Para voz isso
@@ -2181,6 +2185,15 @@ class OpenAIBrain {
         // Se já falou, repetir faria a resposta sair com o começo duplicado.
         if (err.cancelado || falou || !modeloNaoExiste(err)) throw err;
 
+        // O modelo forte do roteador não existe nesta conta: volta para o de
+        // sempre neste pedido, sem gravar nada (o salvo continua o rápido).
+        if (this.baseDoTurno) {
+          onDebug?.(`${this.def.nome}: modelo forte ${this.model} indisponível; segue no ${this.baseDoTurno}`);
+          this.model = this.baseDoTurno;
+          this.baseDoTurno = null;
+          continue;
+        }
+
         onDebug?.(`${this.def.nome}: modelo ${this.model} não existe nesta conta; procurando outro`);
         this.descartados.add(this.model);
         if (!this.candidatos.length) await this.carregarCandidatos(onDebug);
@@ -2291,7 +2304,24 @@ class OpenAIBrain {
     }
   }
 
-  async ask(userText, { onSay, onTool, onDebug, canal, anexo, onModeloProvedor, onUso, onLimite, ferramentas, onMaisFerramentas, passos }) {
+  /// `forca` vem do roteador (roteador.js): "forte" troca o modelo SÓ neste
+  /// pedido pelo `modeloForte` do provedor, se ele tiver um. A voz de conversa
+  /// (sem ferramentas) não muda: ela só escreve, e escreve rápido.
+  async ask(userText, opcoes = {}) {
+    const forte = opcoes.forca === "forte" && !this.semFerramentas && this.def.modeloForte && this.model !== this.def.modeloForte;
+    if (!forte) return this.perguntar(userText, opcoes);
+    this.baseDoTurno = this.model;
+    this.model = this.def.modeloForte;
+    opcoes.onDebug?.(`roteador: pedido forte no ${this.model}`);
+    try {
+      return await this.perguntar(userText, opcoes);
+    } finally {
+      if (this.baseDoTurno) this.model = this.baseDoTurno;
+      this.baseDoTurno = null;
+    }
+  }
+
+  async perguntar(userText, { onSay, onTool, onDebug, canal, anexo, onModeloProvedor, onUso, onLimite, ferramentas, onMaisFerramentas, passos }) {
     this.abortador = new AbortController();
     this.messages.push({ role: "user", content: conteudoOpenAI(userText, anexo) });
     this.messages = podarHistorico(this.messages, FORMATO_OPENAI, tetoDe(this.provider, !this.semFerramentas));
