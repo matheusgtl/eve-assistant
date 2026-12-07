@@ -107,6 +107,20 @@ Cada linha traz o provedor, uma etiqueta de situação (ativo, reserva, sem chav
 
 O consumo sobrevive a fechar o app, e dado de outro dia vira zero em vez de ser somado ao de hoje. Passe o mouse na barra para ver de onde o número veio.
 
+### Histórico por papel (06/12/2026)
+
+Embaixo dos provedores, uma tabelinha responde outra pergunta: **quem gasta o quê, hoje e desde quando começou a contar**. Veio de um reel que mostrava o custo de cada parte de um assistente (voz, roteador, pensamento); aqui as partes são as da Sexta-Feira:
+
+| Papel | O que conta |
+| --- | --- |
+| **ação** | tokens da nvidia, que decide e age (no cérebro de uma voz só, tudo cai aqui) |
+| **conversa** | tokens do groq/qwen, que escreve a resposta sem ferramenta |
+| **reserva** | tokens da voz de reserva; a linha só aparece depois que ela trabalhou |
+| **voz** | caracteres sintetizados pela ElevenLabs, que é a unidade da cota mensal dela; a voz do macOS é de graça e não entra |
+| **rede dela** | respostas da rede de linguagem, que não gastam token nenhum |
+
+O papel vem de `comPapel` no `CerebroDeDuasVozes` (brains.js): cada voz devolve o uso marcado com o seu. Pedido que deu erro não entra no histórico (não gastou cota); no provedor ele continua aparecendo como erro. O "hoje" zera com o dia, o total e o "desde" atravessam os dias, no mesmo `agentes.json` de antes. Ficou de fora, de propósito, o custo em dólar: os provedores dele são gratuitos, e um preço hipotético no painel seria um número que não acontece.
+
 ## O monitor do sistema
 
 Coluna da esquerda, atualizada a cada 2 segundos: CPU, memória, GPU, disco, rede, bateria e temperatura, mais tempo ligado, número de processos e versão do sistema.

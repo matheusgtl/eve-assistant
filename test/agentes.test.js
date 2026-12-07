@@ -223,6 +223,51 @@ fs.rmSync(arquivo, { force: true });
     "consumo de outro dia tem de virar zero, não ser somado ao de hoje"
   );
 
+  // ---------------- 8. histórico por papel: o total atravessa os dias
+  fs.rmSync(arquivo, { force: true });
+  const h = new Agentes({ arquivo });
+  h.registrar({ provedor: "nvidia", entrada: 3000, saida: 100, papel: "acao" });
+  h.registrar({ provedor: "groq", entrada: 900, saida: 60, papel: "conversa", estimado: true });
+  h.registrar({ provedor: "mistral", entrada: 500, saida: 50 }); // sem papel → ação
+  h.registrar({ provedor: "nvidia", erro: "429" }); // erro não gastou cota
+  h.registrarFala(42);
+  h.registrarFala(0); // nada sintetizado, nada contado
+  h.registrarLocal();
+  let hist = h.resumo(["nvidia"]).historico;
+  assert.deepStrictEqual(hist.hoje.acao, { pedidos: 2, tokens: 3650, estimado: false }, "ação soma os dois pedidos; o erro fica fora");
+  assert.deepStrictEqual(hist.hoje.conversa, { pedidos: 1, tokens: 960, estimado: true }, "estimado fica marcado");
+  assert.deepStrictEqual(hist.hoje.voz, { falas: 1, caracteres: 42 });
+  assert.deepStrictEqual(hist.hoje.local, { respostas: 1 });
+  assert.deepStrictEqual(hist.total, hist.hoje, "no primeiro dia, o total é o dia");
+  assert.strictEqual(
+    h.resumo([]).linhas.find((l) => l.provedor === "nvidia").erros, 1,
+    "no provedor o erro continua aparecendo"
+  );
+  await new Promise((r) => setTimeout(r, 50)); // o salvar é assíncrono
+
+  // Reabrir no mesmo dia: dia e total voltam.
+  const h2 = new Agentes({ arquivo });
+  assert.deepStrictEqual(h2.resumo([]).historico, hist, "fechar e abrir não perde o histórico");
+
+  // Outro dia: o dia zera, o total e o "desde" ficam.
+  const ontem = JSON.parse(fs.readFileSync(arquivo, "utf8"));
+  ontem.dia = "2000-01-02";
+  ontem.historico.desde = "2000-01-01";
+  fs.writeFileSync(arquivo, JSON.stringify(ontem));
+  const h3 = new Agentes({ arquivo });
+  h3.registrar({ provedor: "nvidia", entrada: 10, saida: 0, papel: "acao" });
+  hist = h3.resumo([]).historico;
+  assert.strictEqual(hist.desde, "2000-01-01", "o histórico lembra desde quando conta");
+  assert.strictEqual(hist.hoje.acao.tokens, 10, "o dia novo começa do zero");
+  assert.strictEqual(hist.total.acao.tokens, 3660, "e o total soma o dia novo ao que já tinha");
+  assert.strictEqual(hist.total.local.respostas, 1);
+
+  // Arquivo de antes do histórico (sem o campo) ou com lixo: começa a contar, sem NaN.
+  fs.writeFileSync(arquivo, JSON.stringify({ dia: "2000-01-01", porProvedor: {}, historico: { total: { acao: { tokens: "x" } } } }));
+  hist = new Agentes({ arquivo }).resumo([]).historico;
+  assert.strictEqual(hist.total.acao.tokens, 0, "número estranho no arquivo vira zero");
+  assert.strictEqual(hist.total.acao.pedidos, 0);
+
   fs.rmSync(arquivo, { force: true });
 
   console.log("✓ uso dos agentes: saldo do provedor manda, teto nunca é inventado");
@@ -231,4 +276,5 @@ fs.rmSync(arquivo, { force: true });
   console.log("   janela            → regra de três no balde furado: 86,4s×1000 = 24h exatas");
   console.log("   sem teto nenhum   → barra de fatia do dia, dito com essas palavras");
   console.log("   reabrir o app     → mantém o dia; outro dia → zera");
+  console.log("   histórico por papel → ação, conversa, voz e rede local; o total atravessa os dias");
 })();

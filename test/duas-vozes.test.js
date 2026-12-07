@@ -156,7 +156,10 @@ servidor.listen(0, async () => {
   recebidos.length = 0;
   const ditos = [];
   const b1 = montar();
-  await b1.ask("oi, tudo bem?", { ...ops, onSay: (t) => ditos.push(t), onTool: () => {} });
+  const papeis = [];
+  await b1.ask("oi, tudo bem?", { ...ops, onSay: (t) => ditos.push(t), onTool: () => {}, onUso: (u) => papeis.push(u.papel) });
+  // Histórico de consumo por papel (06/12/2026): cada pedido diz de quem foi.
+  assert.deepStrictEqual(papeis, ["acao", "conversa"], "o uso de cada voz tem de chegar com o papel dela");
 
   const fala = ditos.join(" ");
   assert.ok(

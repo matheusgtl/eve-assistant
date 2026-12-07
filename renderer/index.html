@@ -321,6 +321,12 @@
 
   .listaAgentes { display: flex; flex-direction: column; gap: 13px; }
   .semAgente { font-size: 12px; color: var(--fraco); }
+  .historicoConsumo { display: grid; grid-template-columns: auto 1fr 1fr; gap: 3px 10px; margin-top: 12px; padding-top: 10px; border-top: 1px solid color-mix(in srgb, var(--texto) 8%, transparent); }
+  .historicoConsumo[hidden] { display: none; }
+  .historicoConsumo .cab { font-size: 10.5px; color: var(--fraco); text-align: right; }
+  .historicoConsumo .cab:first-child { text-align: left; }
+  .historicoConsumo b { font-size: 12px; color: var(--fraco); font-weight: 400; }
+  .historicoConsumo span { font: 11px var(--mono); color: var(--texto); text-align: right; white-space: nowrap; }
   .agente .linha1 { display: flex; align-items: center; gap: 7px; font-size: 13px; margin-bottom: 5px; }
   .agente .nome { color: var(--texto); }
   .agente .nome.off { color: var(--fraco); }
@@ -700,6 +706,8 @@
         <b>Hoje</b><span id="agentesDia">—</span>
         <b>Total</b><span id="agentesTotal">—</span>
       </div>
+      <!-- Histórico por papel: quem gasta o quê, hoje e desde que começou a contar. -->
+      <div class="historicoConsumo" id="historicoConsumo" hidden></div>
     </div>
   </aside>
 

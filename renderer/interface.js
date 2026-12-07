@@ -1839,7 +1839,57 @@ function etiqueta(texto, classe) {
   return el;
 }
 
-window.ev.on("agents", mostrarAgentes);
+// Histórico por papel (06/12/2026): o painel acima diz quanto resta da cota
+// de cada provedor hoje; este diz quem gasta o quê — a ação, a conversa, a
+// reserva, a voz e a rede dela, que não gasta nada — hoje e desde quando conta.
+const PAPEIS_HISTORICO = [
+  ["acao", "ação", "decide e age (nvidia)"],
+  ["conversa", "conversa", "escreve a resposta sem ferramenta (groq)"],
+  ["reserva", "reserva", "conversa quando a voz principal secou"],
+  ["voz", "voz", "caracteres sintetizados pela ElevenLabs (a cota dela é por mês)"],
+  ["local", "rede dela", "respostas da rede de linguagem, sem token nenhum"],
+];
+
+/// "2026-12-06" → "06/12".
+const diaCurto = (iso) => (/^\d{4}-\d{2}-\d{2}$/.test(iso || "") ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : "—");
+
+function valorDoPapel(chave, p) {
+  if (!p) return "—";
+  if (chave === "voz") return p.falas ? `${curto(p.caracteres)} car` : "—";
+  if (chave === "local") return p.respostas ? `${p.respostas}×` : "—";
+  return p.pedidos ? `${p.estimado ? "≈" : ""}${curto(p.tokens)} tk` : "—";
+}
+
+function mostrarHistorico(h) {
+  const el = document.getElementById("historicoConsumo");
+  if (!el) return;
+  if (!h) { el.hidden = true; return; }
+  el.replaceChildren();
+  const cab = (t) => { const s = document.createElement("span"); s.className = "cab"; s.textContent = t; el.appendChild(s); };
+  cab("por papel"); cab("hoje"); cab(`desde ${diaCurto(h.desde)}`);
+  for (const [chave, nome, explica] of PAPEIS_HISTORICO) {
+    const total = h.total?.[chave];
+    // A reserva só aparece quando já trabalhou: linha vazia de socorro é ruído.
+    if (chave === "reserva" && !total?.pedidos) continue;
+    const b = document.createElement("b");
+    b.textContent = nome;
+    b.title = explica;
+    el.appendChild(b);
+    for (const p of [h.hoje?.[chave], total]) {
+      const s = document.createElement("span");
+      s.textContent = valorDoPapel(chave, p);
+      if (p && p.pedidos) s.title = `${p.pedidos} pedidos${p.estimado ? "; ≈ parte estimada, o provedor não informou" : ""}`;
+      if (chave === "voz" && p?.falas) s.title = `${p.falas} falas`;
+      el.appendChild(s);
+    }
+  }
+  el.hidden = false;
+}
+
+window.ev.on("agents", (dados) => {
+  mostrarAgentes(dados);
+  mostrarHistorico(dados?.historico);
+});
 
 // --- a rede neural (rede.js): o que ela sente e a vontade de falar ---
 const NOMES_REDE = {

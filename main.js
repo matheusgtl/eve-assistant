@@ -615,6 +615,9 @@ async function prepararAudio(texto, cfg, anterior = "") {
     velocidade: cfg.elevenVelocidade,
     anterior,
   });
+  // A cota da ElevenLabs é em caracteres por mês: entra no histórico de
+  // consumo (papel "voz") só depois que a síntese deu certo.
+  agentes?.registrarFala(texto.length);
   const arquivo = path.join(os.tmpdir(), `eve-fala-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.mp3`);
   fs.writeFileSync(arquivo, mp3);
   return arquivo;
@@ -2384,6 +2387,9 @@ function contextoDoPensamento() {
 /// A resposta que a rede de linguagem deu sozinha: mesma tela, mesma voz e
 /// mesmo histórico de uma resposta de agente, com a marca de onde veio.
 function responderLocal(userText, canal, resposta, decisao) {
+  // Pergunta sem token nenhum: conta no histórico de consumo (papel "local").
+  agentes?.registrarLocal();
+  enviarAgentes();
   log(`pensamento: respondeu sozinha (${decisao.intencao}, ${Math.round(decisao.confianca * 100)}%):`, JSON.stringify(resposta.slice(0, 80)));
   sessoes.aberta.escolhas = null;
   send("ev:escolhas", null);

@@ -2802,6 +2802,16 @@ function guardaDeLaco(onSay, aoLaco) {
 const PROMETE_CONSULTA =
   /\b(?:deixa eu|deixe-me|vou|j[aá] vou|preciso)\s+(?:ver|consultar|checar|conferir|olhar|verificar|calcular|buscar|pesquisar|abrir|anotar|lan[cç]ar|registrar)\b/i;
 
+/// O mesmo pedido de uso, com o papel de quem gastou: a ação (decide e age),
+/// a conversa (escreve a resposta sem ferramenta) ou a reserva (conversa quando
+/// a principal secou). O painel de agentes soma por papel para o histórico de
+/// consumo (06/12/2026); sem isso só daria para ver por provedor.
+function comPapel(opcoes, papel) {
+  if (!opcoes?.onUso) return opcoes;
+  const onUso = opcoes.onUso;
+  return { ...opcoes, onUso: (uso) => onUso({ ...uso, papel }) };
+}
+
 class CerebroDeDuasVozes {
   constructor({ acao, conversa, reserva, onDebug }) {
     this.acao = acao;
@@ -2889,7 +2899,7 @@ class CerebroDeDuasVozes {
       onTool(nome, args);
     };
 
-    await this.acao.ask(userText, { ...opcoes, onSay: falar, onTool: usarFerramenta });
+    await this.acao.ask(userText, { ...comPapel(opcoes, "acao"), onSay: falar, onTool: usarFerramenta });
 
     // Turno de ação: a voz da ação fica, porque só ela viu o resultado.
     if (agiu) return;
@@ -2911,7 +2921,7 @@ class CerebroDeDuasVozes {
       const laco = guardaDeLaco((t) => { falado += t; onSay(t); }, () => this.conversa.cancelar?.());
       const filtro = filtroDeFerramenta(laco.say);
       try {
-        await this.conversa.ask(userText, { ...opcoes, onSay: filtro.say });
+        await this.conversa.ask(userText, { ...comPapel(opcoes, "conversa"), onSay: filtro.say });
       } catch (err) {
         if (!laco.cortado) throw err; // o corte do laço aborta o pedido de propósito
       }
@@ -2972,7 +2982,7 @@ class CerebroDeDuasVozes {
     try {
       this.reserva.messages = [...antes];
       let falado = "";
-      await this.reserva.ask(userText, { ...opcoes, onSay: (t) => { falado += t; onSay(t); } });
+      await this.reserva.ask(userText, { ...comPapel(opcoes, "reserva"), onSay: (t) => { falado += t; onSay(t); } });
       if (!falado.trim()) return false;
       this.onDebug(`a voz de reserva (${this.reserva.provider}) conversou`);
       const ultima = this.reserva.messages[this.reserva.messages.length - 1];
@@ -2994,7 +3004,7 @@ class CerebroDeDuasVozes {
       (pedidas.length ? ` — por exemplo ${pedidas.join(", ")}` : "") +
       ". Chame antes de responder; não diga que vai olhar sem olhar.)";
     try {
-      await this.acao.ask(userText + dica, opcoes);
+      await this.acao.ask(userText + dica, comPapel(opcoes, "acao"));
     } catch (err) {
       this.onDebug(`a ação também falhou na segunda chance (${err.message})`);
       opcoes.onSay(descartada?.content || "Não consegui responder agora.");

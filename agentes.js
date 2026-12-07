@@ -182,6 +182,38 @@ function zerado() {
   return { pedidos: 0, entrada: 0, saida: 0, erros: 0, estimado: false, ultimo: null, ultimoErro: null, cota: null };
 }
 
+// HISTÓRICO POR PAPEL (06/12/2026). O painel por provedor responde "quanto
+// resta da cota hoje"; este responde "quem gasta o quê, e desde quando". Os
+// papéis são os da Sexta-Feira: a AÇÃO (nvidia, decide e age), a CONVERSA
+// (groq/qwen, escreve sem ferramenta), a RESERVA (conversa quando a principal
+// secou), a VOZ (caracteres mandados à ElevenLabs, que é a cota que acaba) e o
+// LOCAL (respostas da rede dela, sem token nenhum). Pedido sem papel conhecido
+// (cérebro de uma voz só) conta como ação, que é o que ele faz.
+const PAPEIS_DE_TOKEN = ["acao", "conversa", "reserva"];
+
+function papeisZerados() {
+  const out = {};
+  for (const p of PAPEIS_DE_TOKEN) out[p] = { pedidos: 0, tokens: 0, estimado: false };
+  out.voz = { falas: 0, caracteres: 0 };
+  out.local = { respostas: 0 };
+  return out;
+}
+
+/// Junta o que veio do arquivo com a forma de hoje: papel novo entra zerado,
+/// número estranho vira zero em vez de NaN no painel.
+function papeisDe(dados) {
+  const out = papeisZerados();
+  if (!dados || typeof dados !== "object") return out;
+  for (const [papel, campos] of Object.entries(out)) {
+    for (const k of Object.keys(campos)) {
+      const v = dados[papel]?.[k];
+      if (typeof campos[k] === "boolean") campos[k] = v === true;
+      else if (Number.isFinite(v) && v >= 0) campos[k] = v;
+    }
+  }
+  return out;
+}
+
 class Agentes {
   constructor({ arquivo, onDebug } = {}) {
     this.arquivo = arquivo || null;
@@ -189,6 +221,9 @@ class Agentes {
     this.dia = hojeLocal();
     this.porProvedor = {};
     this.ativo = null;
+    this.desde = this.dia;
+    this.papeisHoje = papeisZerados();
+    this.papeisTotal = papeisZerados();
     this.carregar();
   }
 
@@ -196,9 +231,16 @@ class Agentes {
     try {
       if (!this.arquivo || !fs.existsSync(this.arquivo)) return;
       const dados = JSON.parse(fs.readFileSync(this.arquivo, "utf8"));
+      // O total atravessa os dias: é o histórico. Arquivo de antes do
+      // histórico não tem `historico`, e aí ele começa a contar hoje.
+      if (dados.historico) {
+        if (typeof dados.historico.desde === "string") this.desde = dados.historico.desde;
+        this.papeisTotal = papeisDe(dados.historico.total);
+      }
       // Dado de ontem não serve para "hoje": vira zero em vez de mentir.
       if (dados.dia !== this.dia) return;
       this.porProvedor = dados.porProvedor || {};
+      if (dados.historico) this.papeisHoje = papeisDe(dados.historico.hoje);
     } catch (err) {
       this.onDebug("não consegui ler o uso anterior: " + err.message);
     }
@@ -209,20 +251,56 @@ class Agentes {
     try {
       await fsp.writeFile(
         this.arquivo,
-        JSON.stringify({ dia: this.dia, porProvedor: this.porProvedor }, null, 2)
+        JSON.stringify(
+          {
+            dia: this.dia,
+            porProvedor: this.porProvedor,
+            historico: { desde: this.desde, hoje: this.papeisHoje, total: this.papeisTotal },
+          },
+          null,
+          2
+        )
       );
     } catch (err) {
       this.onDebug("não consegui gravar o uso: " + err.message);
     }
   }
 
-  /// Virou o dia enquanto o app estava aberto: zera tudo.
+  /// Virou o dia enquanto o app estava aberto: zera o dia. O total fica.
   conferirDia() {
     const agora = hojeLocal();
     if (agora === this.dia) return;
     this.dia = agora;
     this.porProvedor = {};
+    this.papeisHoje = papeisZerados();
     this.onDebug("virou o dia; contadores de uso zerados");
+  }
+
+  /// Soma no dia e no total de um papel.
+  somarPapel(papel, campos) {
+    this.conferirDia();
+    for (const alvo of [this.papeisHoje, this.papeisTotal]) {
+      const p = alvo[papel];
+      for (const [k, v] of Object.entries(campos)) {
+        if (typeof v === "boolean") p[k] = p[k] || v;
+        else p[k] += v;
+      }
+    }
+  }
+
+  /// Uma fala foi sintetizada pela ElevenLabs. A cota dela é em caracteres
+  /// por mês, então é isso que conta; a voz do macOS é de graça e não entra.
+  registrarFala(caracteres) {
+    const n = Math.max(0, Math.round(caracteres || 0));
+    if (!n) return;
+    this.somarPapel("voz", { falas: 1, caracteres: n });
+    this.salvar();
+  }
+
+  /// A rede de linguagem respondeu sozinha: uma pergunta que não gastou token.
+  registrarLocal() {
+    this.somarPapel("local", { respostas: 1 });
+    this.salvar();
   }
 
   de(provedor) {
@@ -234,8 +312,15 @@ class Agentes {
   /// Um pedido terminou. `entrada`/`saida` em tokens; `estimado` diz se o
   /// provedor informou ou se nós calculamos; `limites` é o saldo que ele mandou
   /// nos cabeçalhos, quando mandou.
-  registrar({ provedor, modelo, entrada = 0, saida = 0, estimado = false, erro = null, limites = null }) {
+  registrar({ provedor, modelo, entrada = 0, saida = 0, estimado = false, erro = null, limites = null, papel = null }) {
     if (!provedor) return;
+    // Pedido que falhou não gastou cota de ninguém: fica fora do histórico
+    // (no provedor ele continua contando como erro, que é o aviso que importa).
+    if (!erro) {
+      const quem = PAPEIS_DE_TOKEN.includes(papel) ? papel : "acao";
+      const tokens = Math.max(0, Math.round(entrada)) + Math.max(0, Math.round(saida));
+      this.somarPapel(quem, { pedidos: 1, tokens, estimado: !!estimado });
+    }
     const p = this.de(provedor);
     p.pedidos++;
     p.entrada += Math.max(0, Math.round(entrada));
@@ -384,8 +469,16 @@ class Agentes {
         fracao: barra ? barra.fracao : null,
       });
     }
-    return { dia: this.dia, linhas };
+    return {
+      dia: this.dia,
+      linhas,
+      historico: {
+        desde: this.desde,
+        hoje: structuredClone(this.papeisHoje),
+        total: structuredClone(this.papeisTotal),
+      },
+    };
   }
 }
 
-module.exports = { Agentes, LIMITES, lerLimites, janelaDe, janelaCheia, emSegundos };
+module.exports = { Agentes, LIMITES, lerLimites, janelaDe, janelaCheia, emSegundos, PAPEIS_DE_TOKEN };
