@@ -48,6 +48,11 @@
 //     sinal anda (sentidos → interneurônios → assembleias → motores), as
 //     ligações reais como fios retos entre as populações e os disparos
 //     atravessando de uma placa para a outra. Sem dados, mostra a holográfica.
+//   • "nuvem" (06/12/2026, pedido dele a partir do print de um Jarvis) — uma
+//     nuvem densa de pontos numa esfera que respira e se deforma de leve, com
+//     o miolo aceso, um fio em órbita cortando a figura e dois anéis de HUD
+//     quebrados girando em volta. A rede entra pelo brilho: quanto mais ela
+//     dispara, mais pontos cintilam. Não precisa da rede para existir.
 
 (function () {
   const canvas = document.getElementById("esfera");
@@ -91,7 +96,7 @@
   const FRACAO_ACENTO = 0.1;
 
   let estado = "idle";
-  const MODELOS = ["holografica", "neural", "camadas"];
+  const MODELOS = ["holografica", "neural", "camadas", "nuvem"];
   let modelo = "holografica";
   // Fundo claro muda três decisões, e nenhuma delas se resolve invertendo cor:
   //   • o realce era branco. Branco sobre branco não existe — vira tinta escura;
@@ -756,6 +761,167 @@
     };
   }
 
+  // --- modelo NUVEM: pontos, miolo aceso, órbita e anéis de HUD ------------
+  // A geometria nasce uma vez, como a do resto: pontos espalhados pela esfera
+  // na espiral de Fibonacci (espaçamento uniforme, sem os polos amontoados que
+  // lat/lon sorteados dariam), cada um com a sua fase de cintilar. Por quadro
+  // só rodam a deformação, a projeção e o agrupamento por transparência.
+  const PONTOS_NUVEM = 720;
+  const RAIO_NUVEM = 0.78; // a esfera encolhe para os anéis caberem no canvas
+  const nuvem = [];
+  {
+    const ouro = Math.PI * (3 - Math.sqrt(5));
+    for (let i = 0; i < PONTOS_NUVEM; i++) {
+      const y = 1 - ((i + 0.5) / PONTOS_NUVEM) * 2;
+      const r = Math.sqrt(1 - y * y);
+      const th = i * ouro;
+      nuvem.push({ x: Math.cos(th) * r, y, z: Math.sin(th) * r, fase: sorteio(0, Math.PI * 2), forte: Math.random() < 0.08 });
+    }
+  }
+  // Os anéis do HUD: trechos de arco em tela (não giram com a esfera), cada
+  // anel com aberturas, que é o que faz parecer instrumento e não aro.
+  const ANEIS = [
+    { raio: 0.43, largura: 1.4, vel: 1 / 9000, trechos: [[0.05, 0.42], [0.55, 0.78], [0.86, 0.97]] },
+    { raio: 0.475, largura: 1, vel: -1 / 14000, trechos: [[0.12, 0.31], [0.4, 0.62], [0.7, 0.9]] },
+  ];
+  const MARCAS = 72; // risquinhos do anel de fora, de 5 em 5 graus
+
+  function desenharNuvem(tempo, cor) {
+    const sopro = 1 + nivel * 0.08;
+    const ativ = rede ? atividadeDaRede() : 0;
+    const raioBase = RAIO_NUVEM * sopro;
+    const passo = perfil.salto;
+    const brilho = claro ? realce() : [200, 236, 255];
+
+    // Halo fundo atrás da nuvem: o azul que vaza em volta no print.
+    const rLimbo = raioTela * LIMBO * raioBase;
+    const halo = ctx.createRadialGradient(cx, cy, rLimbo * 0.2, cx, cy, rLimbo * 1.25);
+    const corHalo = claro ? realce() : cor;
+    halo.addColorStop(0, rgba(corHalo, ((claro ? 0.06 : 0.16) + nivel * 0.12).toFixed(3)));
+    halo.addColorStop(0.7, rgba(corHalo, ((claro ? 0.03 : 0.06) + nivel * 0.05).toFixed(3)));
+    halo.addColorStop(1, rgba(corHalo, 0));
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(cx, cy, rLimbo * 1.25, 0, Math.PI * 2);
+    ctx.fill();
+
+    // A nuvem. A deformação é soma de senos sobre a posição: dá o contorno
+    // meio facetado do print, que muda devagar; a voz aumenta a onda.
+    const t1 = tempo / 2300, t2 = tempo / 3700;
+    const amp = 0.045 + nivel * 0.07;
+    const baldes = new Map();
+    const fortes = [];
+    for (let i = 0; i < nuvem.length; i += passo) {
+      const p = nuvem[i];
+      const def =
+        Math.sin(p.x * 3.1 + t1) * Math.cos(p.y * 2.7 - t2) +
+        Math.sin(p.z * 3.7 - t1 * 0.8) * 0.6;
+      const r = raioBase * (1 + def * amp);
+      const q = projetarXYZ(p.x * r, p.y * r, p.z * r);
+      pontosDesenhados++;
+      // O fundo da nuvem continua visível (é uma nuvem, não uma casca), só
+      // mais apagado; a frente é a parte acesa.
+      const prof = Math.max(0, Math.min(1, (q.f - 0.78) / 0.42));
+      const cintila = 0.7 + 0.3 * Math.sin(tempo / 650 + p.fase);
+      const alpha = Math.min(1, (0.12 + prof * 0.75) * cintila * (0.8 + nivel * 0.3 + ativ * 0.3) * reforco());
+      if (p.forte && prof > 0.45) { fortes.push(q); continue; }
+      const faixa = Math.min(FAIXAS - 1, (alpha * FAIXAS) | 0);
+      let lista = baldes.get(faixa);
+      if (!lista) baldes.set(faixa, (lista = []));
+      lista.push(q.x, q.y, Math.max(0.45, 0.95 * q.f));
+    }
+    for (const [faixa, l] of baldes) {
+      ctx.fillStyle = rgba(cor, ((faixa + 0.5) / FAIXAS).toFixed(3));
+      ctx.beginPath();
+      for (let k = 0; k < l.length; k += 3) {
+        ctx.moveTo(l[k] + l[k + 2], l[k + 1]);
+        ctx.arc(l[k], l[k + 1], l[k + 2], 0, Math.PI * 2);
+      }
+      ctx.fill();
+    }
+    // Os pontos mais claros: brilham mais quando a rede dispara.
+    ctx.fillStyle = rgba(brilho, (0.55 + ativ * 0.4 + nivel * 0.2).toFixed(3));
+    ctx.beginPath();
+    for (const q of fortes) {
+      const r = Math.max(0.7, 1.35 * q.f);
+      ctx.moveTo(q.x + r, q.y);
+      ctx.arc(q.x, q.y, r, 0, Math.PI * 2);
+    }
+    ctx.fill();
+
+    // O miolo aceso: o clarão no centro da nuvem.
+    const pulsar = 0.5 + 0.5 * Math.sin(tempo / 900);
+    const rMiolo = raioTela * (0.32 + nivel * 0.14 + ativ * 0.06 + pulsar * 0.03);
+    const miolo = ctx.createRadialGradient(cx, cy, 0, cx, cy, rMiolo);
+    miolo.addColorStop(0, rgba(realce(), (0.75 + nivel * 0.2).toFixed(3)));
+    miolo.addColorStop(0.15, rgba(claro ? cor : [215, 240, 255], (0.38 + nivel * 0.3).toFixed(3)));
+    miolo.addColorStop(0.55, rgba(cor, ((claro ? 0.16 : 0.12) + nivel * 0.18).toFixed(3)));
+    miolo.addColorStop(1, rgba(cor, 0));
+    ctx.fillStyle = miolo;
+    ctx.beginPath();
+    ctx.arc(cx, cy, rMiolo, 0, Math.PI * 2);
+    ctx.fill();
+
+    // A órbita: um círculo inclinado maior que a nuvem, que corta a figura
+    // na diagonal como no print, com um ponto correndo nele.
+    const orbita = novoAgrupador();
+    const rO = 1.32 * sopro;
+    const incl = 1.05, giroO = -0.5;
+    const pontoO = (ang) => {
+      const x = Math.cos(ang) * rO, y0 = Math.sin(ang) * rO;
+      const y = y0 * Math.cos(incl), z = y0 * Math.sin(incl);
+      return projetarXYZ(x * Math.cos(giroO) - y * Math.sin(giroO), x * Math.sin(giroO) + y * Math.cos(giroO), z);
+    };
+    let anterior = null;
+    const PASSOS_ORBITA = 64;
+    for (let i = 0; i <= PASSOS_ORBITA; i++) {
+      const atual = pontoO((i / PASSOS_ORBITA) * Math.PI * 2);
+      pontosDesenhados++;
+      if (anterior) orbita.add(anterior, atual, Math.min(1, (0.08 + Math.max(0, (atual.f - 0.75)) * 1.1) * reforco()));
+      anterior = atual;
+    }
+    orbita.pintar(cor, 1);
+    const viajante = pontoO(tempo / (estado === "thinking" ? 900 : 1800));
+    if (viajante.f > 0.8) {
+      ctx.fillStyle = rgba(brilho, 0.9);
+      ctx.beginPath();
+      ctx.arc(viajante.x, viajante.y, Math.max(1, 1.8 * viajante.f), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Os anéis do HUD, em tela. Giram devagar; pensando, mais rápido.
+    const giroHud = tempo * (estado === "thinking" ? 2.5 : 1 + nivel);
+    for (const anel of ANEIS) {
+      const r = lado * anel.raio;
+      ctx.lineWidth = anel.largura;
+      ctx.strokeStyle = rgba(cor, ((claro ? 0.6 : 0.45) + nivel * 0.3).toFixed(3));
+      ctx.beginPath();
+      for (const [de, ate] of anel.trechos) {
+        const a0 = (de + giroHud * anel.vel) * Math.PI * 2;
+        const a1 = (ate + giroHud * anel.vel) * Math.PI * 2;
+        ctx.moveTo(cx + Math.cos(a0) * r, cy + Math.sin(a0) * r);
+        ctx.arc(cx, cy, r, a0, a1);
+      }
+      ctx.stroke();
+    }
+    // Risquinhos por dentro do anel de fora, em dois setores.
+    const marcas = novoAgrupador(2);
+    const rM = lado * 0.455;
+    for (let i = 0; i < MARCAS; i += passo) {
+      const frac = i / MARCAS;
+      const setor = (frac > 0.6 && frac < 0.85) || (frac > 0.1 && frac < 0.3);
+      if (!setor) continue;
+      const ang = (frac + giroHud * ANEIS[1].vel) * Math.PI * 2;
+      const comp = i % 6 === 0 ? 6 : 3;
+      marcas.add(
+        { x: cx + Math.cos(ang) * rM, y: cy + Math.sin(ang) * rM },
+        { x: cx + Math.cos(ang) * (rM - comp), y: cy + Math.sin(ang) * (rM - comp) },
+        Math.min(1, (0.45 + nivel * 0.3) * reforco())
+      );
+    }
+    marcas.pintar(cor, 1);
+  }
+
   let pontosDesenhados = 0;
 
   function desenhar(tempo) {
@@ -776,6 +942,10 @@
     if (camadas) {
       desenharPlacas(cor, sopro, tempo);
       desenharCamadas(tempo, cor, sopro);
+      return;
+    }
+    if (modelo === "nuvem") {
+      desenharNuvem(tempo, cor);
       return;
     }
     if (neural) desenharCasca(cor, sopro);

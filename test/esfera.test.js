@@ -326,7 +326,7 @@ void arcosAntes;
 }
 
 // --- modelos da esfera (Configurações › Aparência) -------------------------
-assert.deepStrictEqual(window.esfera.modelos(), ["holografica", "neural", "camadas"]);
+assert.deepStrictEqual(window.esfera.modelos(), ["holografica", "neural", "camadas", "nuvem"]);
 const medirModelo = (m, t) => {
   window.esfera.modelo(m);
   for (const k of Object.keys(chamadas)) if (typeof chamadas[k] === "number") chamadas[k] = 0;
@@ -354,6 +354,22 @@ assert.ok(camadasQ.segmentos < holo.segmentos, `camadas também tira a casca dec
   for (let i = 1; i < ordem.length; i++) {
     assert.ok(placas[ordem[i]] > placas[ordem[i - 1]], `a placa ${ordem[i]} vem depois de ${ordem[i - 1]}: ${JSON.stringify(placas)}`);
   }
+}
+// 06/12/2026: a nuvem do print do Jarvis. Centenas de pontos, mas no mesmo
+// teto de pintura (agrupados por transparência), e ela existe com ou sem rede.
+{
+  const nuvemQ = medirModelo("nuvem", 50300);
+  assert.ok(nuvemQ.arcos > 500, `a nuvem precisa dos pontos: ${nuvemQ.arcos}`);
+  assert.ok(nuvemQ.pinturas < 40, `a nuvem passou do teto de pintura: ${nuvemQ.pinturas}`);
+  assert.ok(nuvemQ.segmentos < 1400, `a nuvem passou do teto de segmentos: ${nuvemQ.segmentos}`);
+  assert.ok(nuvemQ.gradientes >= 2, "halo e miolo aceso");
+  window.esfera.desempenho("economico");
+  const econ = medirModelo("nuvem", 50400);
+  assert.ok(econ.arcos < nuvemQ.arcos * 0.7, `no econômico a nuvem tem menos pontos (${econ.arcos} vs ${nuvemQ.arcos})`);
+  window.esfera.desempenho("normal");
+  window.esfera.claro(true);
+  medirModelo("nuvem", 50500); // no claro, nenhuma cor inválida (o mock confere)
+  window.esfera.claro(false);
 }
 assert.strictEqual(window.esfera.modelo("inexistente"), "holografica", "modelo desconhecido vira holográfica");
 assert.strictEqual(window.esfera.modelo(), "holografica");
