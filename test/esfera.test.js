@@ -89,6 +89,9 @@ global.setTimeout = (fn, ms) => {
 };
 
 eval(fs.readFileSync(path.join(__dirname, "..", "renderer", "esfera.js"), "utf8"));
+// Desde 06/12/2026 o padrão é a nuvem; as medidas abaixo são da holográfica.
+assert.strictEqual(window.esfera.modelo(), "nuvem", "a nuvem é o modelo padrão");
+window.esfera.modelo("holografica");
 
 // --- a interface precisa desta ponte ---
 assert.ok(global.window.esfera, "esfera.js deve expor window.esfera");
@@ -371,8 +374,8 @@ assert.ok(camadasQ.segmentos < holo.segmentos, `camadas também tira a casca dec
   medirModelo("nuvem", 50500); // no claro, nenhuma cor inválida (o mock confere)
   window.esfera.claro(false);
 }
-assert.strictEqual(window.esfera.modelo("inexistente"), "holografica", "modelo desconhecido vira holográfica");
-assert.strictEqual(window.esfera.modelo(), "holografica");
+assert.strictEqual(window.esfera.modelo("inexistente"), "nuvem", "modelo desconhecido vira o padrão, a nuvem (06/12/2026)");
+assert.strictEqual(window.esfera.modelo(), "nuvem");
 
 // --- pausada (27/11/2026): coberta pela abertura do dia, não desenha e dorme mais ---
 {

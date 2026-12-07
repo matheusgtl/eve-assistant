@@ -145,6 +145,11 @@ const CLAROS = {
 
 const LADOS_ESFERA = { pequena: "180px", media: "230px", grande: "290px" };
 
+// A esfera de quem nunca escolheu, e a que entra uma vez para quem já tinha
+// escolhido outra: em 06/12/2026 ele pediu a Nuvem como padrão. A marca
+// `nuvemPadrao` faz a troca acontecer uma vez só; depois vale o que ele escolher.
+const MODELO_ESFERA_PADRAO = "nuvem";
+
 function aplicarVisual(cfg) {
   const nomeTema = TEMAS[cfg.tema] ? cfg.tema : "sexta";
   const tema = TEMAS[nomeTema];
@@ -173,7 +178,7 @@ function aplicarVisual(cfg) {
     LADOS_ESFERA[cfg.esferaTamanho || "media"] || LADOS_ESFERA.media
   );
   window.esfera?.desempenho(cfg.desempenho || "normal");
-  window.esfera?.modelo?.(cfg.esferaModelo || "holografica");
+  window.esfera?.modelo?.(cfg.esferaModelo || MODELO_ESFERA_PADRAO);
   requestAnimationFrame(() => window.esfera?.redimensionar());
 }
 
@@ -1296,6 +1301,7 @@ function salvarLocal(mudancas) {
         esferaTamanho: configAtual.esferaTamanho,
         desempenho: configAtual.desempenho,
         esferaModelo: configAtual.esferaModelo,
+        nuvemPadrao: true,
       })
     );
   } catch {}
@@ -1304,7 +1310,13 @@ function salvarLocal(mudancas) {
 
 (function carregarVisualLocal() {
   try {
-    Object.assign(configAtual, JSON.parse(localStorage.getItem("eve-visual") || "{}"));
+    const salvo = JSON.parse(localStorage.getItem("eve-visual") || "{}");
+    if (!salvo.nuvemPadrao) {
+      salvo.esferaModelo = MODELO_ESFERA_PADRAO;
+      salvo.nuvemPadrao = true;
+      localStorage.setItem("eve-visual", JSON.stringify(salvo));
+    }
+    Object.assign(configAtual, salvo);
   } catch {}
 })();
 
@@ -1386,7 +1398,7 @@ function preencherConfig() {
   marcar("cfgModoMic", c.modoMic || "toque");
   marcar("cfgTema", c.tema || "holografico");
   marcar("cfgEsfera", c.esferaTamanho || "media");
-  marcar("cfgModeloEsfera", c.esferaModelo || "holografica");
+  marcar("cfgModeloEsfera", c.esferaModelo || MODELO_ESFERA_PADRAO);
   marcar("cfgDesempenho", c.desempenho || "normal");
   mostrarCustoGrafico();
 

@@ -97,7 +97,9 @@
 
   let estado = "idle";
   const MODELOS = ["holografica", "neural", "camadas", "nuvem"];
-  let modelo = "holografica";
+  // Padrão desde 06/12/2026, a pedido dele: a nuvem.
+  const MODELO_PADRAO = "nuvem";
+  let modelo = MODELO_PADRAO;
   // Fundo claro muda três decisões, e nenhuma delas se resolve invertendo cor:
   //   • o realce era branco. Branco sobre branco não existe — vira tinta escura;
   //   • o halo somava luz. Sobre branco, somar luz não aparece: vira sombra;
@@ -1216,7 +1218,7 @@
     rede: receberRede,
     // Sem argumento, só diz qual está em uso.
     modelo: (m) => {
-      if (m !== undefined) modelo = MODELOS.includes(m) ? m : "holografica";
+      if (m !== undefined) modelo = MODELOS.includes(m) ? m : MODELO_PADRAO;
       return modelo;
     },
     modelos: () => [...MODELOS],
