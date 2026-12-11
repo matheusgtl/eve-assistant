@@ -28,6 +28,7 @@ const {
   velocidadeValida,
 } = require("./tts.js");
 const ferramentas = require("./tools.js");
+const { Vigia, abertaPeloVigia } = require("./vigia.js");
 const { ROTULOS_CONFIRMACAO, filtroDeOpcoes, opcoesDela } = require("./escolhas.js");
 const REPETIDAS_PARA_CORTAR = 8;
 const registro = require("./registro.js");
@@ -2121,6 +2122,20 @@ function criarBandeja() {
   }
 }
 
+/// "Bloqueia o Mac" (11/12/2026): apaga a tela e ela segue rodando. Se a senha
+/// não é pedida na hora, o aviso diz onde mudar (sistema.apagarTela).
+async function apagarTelaDoMac() {
+  try {
+    const r = await sistema.apagarTela();
+    log("tela apagada", r.aviso ? `· ${r.aviso}` : "");
+    if (r.aviso) notificar({ titulo: loadConfig().nome || "Sexta-Feira", mensagem: r.aviso }).catch(() => {});
+    return r;
+  } catch (err) {
+    log("não consegui apagar a tela:", err.message);
+    return { ok: false, erro: err.message };
+  }
+}
+
 function alternarJanela() {
   if (win && !win.isDestroyed() && win.isVisible() && win.isFocused()) {
     win.hide();
@@ -2191,6 +2206,7 @@ function menuDaBandeja() {
           send("ev:config", configPublica());
         },
       },
+      { label: "Apagar a tela (bloquear)", click: apagarTelaDoMac },
       { type: "separator" },
       { label: `Sair da ${nome}`, accelerator: "Command+Q", click: () => app.quit() },
     ]);
@@ -2207,19 +2223,52 @@ function esconderDoDock() {
   app.dock.hide();
 }
 
+/// O vigia (vigia.js, 11/12/2026): "Abrir junto com o Mac" virou um LaunchAgent
+/// que também reabre a Sexta se ela cair. Só no app instalado: no `npm start`
+/// o executável é o Electron de desenvolvimento, e vigiar isso não faz sentido.
+let vigia = null;
+let sairDoVigiaAoFechar = false;
+function oVigia() {
+  if (!app.isPackaged) return null;
+  if (!vigia) {
+    vigia = new Vigia({
+      executavel: app.getPath("exe"),
+      log: path.join(os.homedir(), "Library", "Logs", "E.V.E", "vigia.log"),
+    });
+  }
+  return vigia;
+}
+
 function definirAbrirNoLogin(ligado) {
+  const v = oVigia();
   try {
-    app.setLoginItemSettings({ openAtLogin: !!ligado });
-    log("abrir junto com o Mac:", ligado ? "ligado" : "desligado");
+    // O item de login antigo sai sempre que há vigia: os dois juntos abririam
+    // duas cópias no login (a trava de uma cópia só fecharia a segunda, mas
+    // não há por que abrir duas).
+    app.setLoginItemSettings({ openAtLogin: v ? false : !!ligado });
   } catch (err) {
     log("não consegui mudar o abrir junto com o Mac:", err.message);
   }
+  if (!v) {
+    log("abrir junto com o Mac:", ligado ? "ligado" : "desligado", "(sem vigia: app de desenvolvimento)");
+    return;
+  }
+  const feito = ligado ? v.ligar() : v.desligar({ souDoVigia: abertaPeloVigia() });
+  feito
+    .then((r) => {
+      if (!ligado && r.depois) sairDoVigiaAoFechar = true;
+      if (ligado && !r.depois) sairDoVigiaAoFechar = false;
+      log(`vigia: ${ligado ? "ligado" : "desligado"}${r.mudou === false ? " (já estava)" : ""}${r.aviso ? ` · launchctl: ${r.aviso}` : ""}`);
+    })
+    .catch((err) => log("vigia: não consegui", ligado ? "ligar:" : "desligar:", err.message));
 }
 
 /// Aberta pelo login: começa só na barra de menus. O macOS 13+ não informa
 /// mais `wasOpenedAtLogin` com certeza, então vale também "o Mac ligou há
 /// menos de 3 minutos e a opção está ligada".
 function abertaPeloLogin() {
+  // Aberta pelo vigia (login ou volta depois de uma queda): só no olho.
+  if (abertaPeloVigia()) return true;
   const cfg = loadConfig();
   if (!cfg.abrirNoLogin) return false;
   try {
@@ -2845,7 +2894,22 @@ function createWindow() {
   });
 }
 
+// Uma cópia só (11/12/2026). Com o vigia, o launchd também abre a Sexta; duas
+// cópias disputariam o microfone, o ⌥Espaço e os mesmos arquivos de dados. A
+// segunda sai na hora com 0 (o launchd não insiste) sem passar pelo before-quit,
+// que salvaria a rede e o pensamento ainda vazios por cima dos da primeira.
+const primeiraCopia = app.requestSingleInstanceLock();
+if (!primeiraCopia) {
+  app.exit(0);
+} else {
+  app.on("second-instance", (_evento, argv) => {
+    // Quem abriu de novo pelo ícone quer a janela; o vigia, não.
+    if (!abertaPeloVigia(argv)) mostrarJanela();
+  });
+}
+
 app.whenReady().then(() => {
+  if (!primeiraCopia) return;
   migrarConfigAntiga();
   renomearParaSextaFeira();
   separarChaveDoGemini();
@@ -3003,6 +3067,9 @@ app.whenReady().then(() => {
   const temChave = initBrain();
   createWindow();
   criarBandeja();
+  // Quem já tinha "Abrir junto com o Mac" ligado passa do item de login para o
+  // vigia; e o plist é regravado se o app mudou de lugar.
+  if (loadConfig().abrirNoLogin && oVigia() && !oVigia().atualizado()) definirAbrirNoLogin(true);
   startListener();
   iniciarPainel();
 
@@ -3118,6 +3185,11 @@ function abaDoNavegador() {
     },
   };
 }
+
+// Ele desligou o vigia numa cópia que o launchd abriu: o job sai junto com ela.
+app.on("will-quit", () => {
+  if (sairDoVigiaAoFechar) oVigia()?.sairDoLaunchd();
+});
 
 app.on("before-quit", () => {
   saindo = true;

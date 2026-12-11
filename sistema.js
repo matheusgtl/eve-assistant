@@ -295,7 +295,37 @@ function resumo(a) {
   return partes.join(" · ");
 }
 
+// --------------------------------------------------------------------------
+// Apagar a tela (11/12/2026): "bloqueia o Mac" sem desligar nada. A tela fica
+// preta e, se o macOS pedir a senha logo ao acordar, bloqueada; a Sexta segue
+// rodando (bloquear não para nada: o que para é o repouso e o logout).
+// O atraso da senha vem do `sysadminctl -screenLock status` ("immediate",
+// "5 seconds"): com atraso, quem chegar na hora entra sem senha, e ela avisa.
+// --------------------------------------------------------------------------
+function lerAtrasoDaSenha(texto) {
+  const s = String(texto || "");
+  if (/screenLock is off/i.test(s)) return { ligada: false, segundos: null };
+  if (/delay is immediate/i.test(s)) return { ligada: true, segundos: 0 };
+  const m = s.match(/delay is (\d+) seconds?/i);
+  return m ? { ligada: true, segundos: Number(m[1]) } : { ligada: null, segundos: null };
+}
+
+async function apagarTela({ executar = sh } = {}) {
+  // O sysadminctl escreve o estado no stderr: lê pelos dois.
+  const status = await new Promise((resolve) => {
+    execFile("/usr/sbin/sysadminctl", ["-screenLock", "status"], { timeout: 4000 }, (err, stdout, stderr) =>
+      resolve(String(stdout || "") + String(stderr || ""))
+    );
+  });
+  const senha = lerAtrasoDaSenha(status);
+  await executar("/usr/bin/pmset", ["displaysleepnow"]);
+  let aviso = null;
+  if (senha.ligada === false) aviso = "a tela apagou, mas o Mac não pede senha ao acordar (Ajustes › Tela Bloqueada).";
+  else if (senha.segundos) aviso = `a tela apagou, mas a senha só é pedida depois de ${senha.segundos} s: em Ajustes › Tela Bloqueada, ponha "Imediatamente".`;
+  return { ok: true, senha, aviso };
+}
+
 module.exports = {
   amostrar, resumo, cpuPorcento, memoria, bateria, disco, gpuUso, gpuNome,
-  rede, processos, sistemaOperacional, temperatura,
+  rede, processos, sistemaOperacional, temperatura, apagarTela, lerAtrasoDaSenha,
 };

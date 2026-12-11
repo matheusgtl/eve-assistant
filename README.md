@@ -653,7 +653,15 @@ Na primeira vez que a janela aparece no dia (o dia vira às 5h), uma animação 
 
 **Clique no olho** abre a conversa (ou esconde, se ela já está na frente); o **clique direito** abre o menu: humor da rede, falar, nova conversa, voz silenciada, mensagens por conta própria, abrir junto com o Mac e sair. Fechar a janela não fecha o app: com "Ficar em segundo plano" ligado (padrão), o ícone **sai do Dock** e ela fica só no olho, ouvindo o ⌥Espaço, disparando lembretes e com a rede rodando. Sair de verdade é ⌘Q ou "Sair" no menu.
 
-"Abrir junto com o Mac" (desligado por padrão) registra o app nos itens de início de sessão; aberta assim, ela começa só no olho, sem janela. O Dock some **em tempo de execução** (`app.dock.hide()`), e não por `LSUIElement` no `Info.plist`: mexer no plist muda a assinatura e o macOS pediria as permissões de novo.
+"Abrir junto com o Mac" (desligado por padrão) liga o **vigia** (`vigia.js`, 11/12/2026): um LaunchAgent em `~/Library/LaunchAgents/com.matheus.eve.vigia.plist` que abre a Sexta no login e a **reabre se ela cair** (15 s depois, para uma queda em laço não tomar o Mac). Aberta assim (`--vigia`), ela começa só no olho, sem janela. Antes era um item de início de sessão, que abria no login e mais nada: se ela travasse de madrugada, ficava fechada até ele voltar. Ligar o vigia tira o item de login antigo, senão seriam duas cópias.
+
+- **⌘Q fecha de verdade.** O vigia só reabre saída com erro (`KeepAlive.SuccessfulExit = false`); "Sair" sai com 0. Sem isso não haveria como fechar, e o `npm run install-app`, que exige o app fechado, nunca rodaria.
+- **Uma cópia só.** `app.requestSingleInstanceLock()`: a segunda cópia (o vigia, dois cliques no ícone) sai na hora, sem passar pelo `before-quit`, que gravaria a rede ainda vazia por cima da primeira. Aberta pelo ícone, ela traz a janela da primeira para a frente; aberta pelo vigia, não.
+- **Desligar numa cópia que o vigia abriu** apaga o plist na hora e tira o job do launchd só ao sair: tirar antes mataria ela mesma.
+- Só o app instalado tem vigia; no `npm start` o executável é o Electron de desenvolvimento. O que o launchd não consegue escrever no log dela vai para `~/Library/Logs/E.V.E/vigia.log`.
+- Travar sem cair (processo vivo e parado) o vigia não vê; o aviso de "Mac offline" no iPhone (plano do Supabase) cobre esse caso e o do Mac parado na senha do FileVault depois de uma falta de energia.
+
+**Apagar a tela (bloquear)**, no menu do olho: `pmset displaysleepnow`. A tela fica preta e ela segue rodando: bloquear não para nada, o que para é o repouso e o logout. Se o macOS só pede a senha alguns segundos depois de apagar (`sysadminctl -screenLock status`), ela avisa para pôr "Imediatamente" em Ajustes › Tela Bloqueada. O Dock some **em tempo de execução** (`app.dock.hide()`), e não por `LSUIElement` no `Info.plist`: mexer no plist muda a assinatura e o macOS pediria as permissões de novo.
 
 ## O que ela faz sem pedir licença
 

@@ -525,7 +525,7 @@ const RESPOSTAS = {
   async login_ligar(c) {
     if (!c.abrirNoLogin) return null;
     c.abrirNoLogin(true);
-    return "Pronto: liguei \"Abrir junto com o Mac\". Quando o Mac ligar, eu começo só no olho da barra de menus. Dá para desligar no menu do olho ou nas Configurações.";
+    return "Pronto: liguei \"Abrir junto com o Mac\". Quando o Mac ligar, eu começo só no olho da barra de menus, e se eu cair, volto sozinha. Dá para desligar no menu do olho ou nas Configurações.";
   },
   async login_desligar(c) {
     if (!c.abrirNoLogin) return null;
